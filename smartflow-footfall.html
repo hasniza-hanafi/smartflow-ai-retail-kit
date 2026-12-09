@@ -1,0 +1,2136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SmartFlow AI: Footfall counting and store layout decisions</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  /* Direction: U Mobile consumer-telco look (warm grey page, white cards, one orange).
+     Figtree = free Google font, rounded geometric like the brand's own typeface.
+     Orange #FF6A00 is used only for: wordmark, active indicators, primary action. Text on orange is dark (6:1 contrast). */
+  :root{--page:#F5F5F7;--card:#FFFFFF;--ink:#1F1F1F;--ink2:#5E5E63;--line:#E6E6EA;--orange:#FF6A00;--orange-ink:#B34700;--orange-tint:#FFF3EA;--ok:#13804B;}
+  /* dark theme, switched from the one-page top bar; the camera images themselves stay as they are */
+  [data-theme="dark"]{--page:#141416;--card:#1F1F22;--ink:#F2F2F2;--ink2:#B4B4BA;--line:#2F2F34;--orange-ink:#FF9A4D;--orange-tint:#3A2416;--ok:#5FD394;}
+  [data-theme="dark"] .scene{background:#2A2A2E;}
+  [data-theme="dark"] .restricted{background:#2A1B1B;border-color:#5A2A2A;}
+  [data-theme="dark"] .restricted b{color:#FF8A80;} [data-theme="dark"] .restricted small{color:#B4B4BA;}
+  [data-theme="dark"] button{border-color:#44444A;}
+  [data-theme="dark"] .tr.h{border-bottom-color:#44444A;}
+  [data-theme="dark"] #heatBtn.on,[data-theme="dark"] #ffBtn.on,[data-theme="dark"] #dlBtn[aria-expanded="true"]{color:#1F1F1F;}
+  [data-theme="dark"] #heatBtn.on:hover{background:#D0D0D5;}
+  *{box-sizing:border-box;margin:0;padding:0;}
+  html,body{height:100%;background:var(--page);color:var(--ink);font-family:Figtree,Arial,sans-serif;}
+  .app{display:grid;grid-template-rows:auto minmax(0,1fr);gap:12px;height:100vh;padding:12px 18px 14px;}
+  header{display:flex;align-items:center;gap:22px;flex-wrap:wrap;background:var(--card);border-radius:8px;padding:10px 18px;}
+  .brand h1{font-size:24px;font-weight:800;color:var(--ink);letter-spacing:-.4px;line-height:1.1;}
+  .brand h1 em{font-style:normal;color:#E85D00;}
+  .brand p{font-size:13px;color:var(--ink2);font-weight:500;}
+  .live{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--ink2);font-weight:600;}
+  .live i{width:8px;height:8px;border-radius:50%;background:var(--ok);}
+  .step{margin-left:auto;border-left:1px solid var(--line);padding:2px 0 2px 22px;min-width:300px;max-width:700px;flex:1 1 360px;}
+  .live small{display:block;font-size:12px;font-weight:600;color:var(--ink2);}
+  .restricted{background:#FDECEC;border:1px solid #F3C7C7;border-radius:6px;padding:5px 10px;max-width:360px;}
+  .restricted b{display:block;font-size:13px;font-weight:800;color:#A61B1B;}
+  .restricted small{display:block;font-size:11.5px;font-weight:600;color:#5E5E63;line-height:1.35;}
+  .live #feedText{color:var(--ink);font-weight:700;}
+  .live i{flex:none;}
+  .live.is-on i{background:var(--ok);}
+  .live.is-off i{background:#D48A00;}
+  .step b{display:block;color:var(--ink);font-size:17px;font-weight:800;}
+  .step span{font-size:14px;color:var(--ink2);}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 460px;gap:14px;min-height:0;}
+  .left{display:grid;grid-template-rows:minmax(0,1fr) auto;gap:10px;min-height:0;}
+  .scene{position:relative;background:#E9E9EC;border-radius:8px;overflow:hidden;display:flex;align-items:center;justify-content:center;min-height:0;}
+  .scene canvas{width:100%;height:100%;object-fit:contain;display:block;filter:contrast(1.06) saturate(.85) brightness(.97);cursor:pointer;}
+  /* Camera look kept on purpose: this panel is CCTV footage, so it uses CCTV on-screen text (mono) and static scan lines */
+  .scene::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:2;
+    background:repeating-linear-gradient(to bottom,rgba(0,0,0,.04) 0 1px,transparent 1px 3px);}
+  .scene::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:2;
+    background:radial-gradient(ellipse at center,transparent 60%,rgba(20,20,20,.28) 100%);}
+  /* Camera on-screen text: small, light see-through strips stacked neatly against the edges so the store stays visible */
+  .cctv{position:absolute;inset:0;pointer-events:none;z-index:3;font-family:ui-monospace,Consolas,"Cascadia Mono",monospace;
+    color:#fff;font-size:11px;font-weight:700;letter-spacing:.2px;line-height:1.35;}
+  .cc-col{position:absolute;top:12px;display:flex;flex-direction:column;gap:3px;}
+  .cc-left{left:14px;align-items:flex-start;}
+  .cc-right{right:14px;align-items:flex-end;}
+  .cc-row{background:rgba(20,20,20,.30);padding:2px 6px;border-radius:3px;text-shadow:0 1px 2px rgba(0,0,0,.65);white-space:nowrap;}
+  .cc-count{color:#FFD54A;font-size:12px;}
+  .cc-sub{font-size:10px;font-weight:600;color:#EDEDED;}
+  .cc-stay b{font-size:12px;color:#fff;margin-left:4px;}
+  .cc-bl,.cc-br{position:absolute;bottom:12px;font-size:10px;}
+  .cc-bl{left:14px;} .cc-br{right:14px;color:#9BE7B8;}
+  .rec{color:#FF5A4F;}
+  .cn{position:absolute;width:18px;height:18px;border:2px solid rgba(255,255,255,.75);}
+  .cn.c1{top:5px;left:5px;border-right:none;border-bottom:none;} .cn.c2{top:5px;right:5px;border-left:none;border-bottom:none;}
+  .cn.c3{bottom:5px;left:5px;border-right:none;border-top:none;} .cn.c4{bottom:5px;right:5px;border-left:none;border-top:none;}
+  .cams{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;}
+  /* Enlarge: click the store view or any camera to see it big; × or Esc closes. The same element moves on top, so it keeps playing live. */
+  .scene,.cam{cursor:zoom-in;}
+  .cam:focus-visible,.scene:focus-visible{outline:3px solid var(--ink);outline-offset:2px;}
+  .zoom-back{position:fixed;inset:0;background:rgba(15,15,18,.82);z-index:50;}
+  .zoom-back[hidden]{display:none;}
+  .zoomed{position:fixed!important;z-index:51;left:50%;top:50%;transform:translate(-50%,-50%);
+    width:min(calc(100vw - 56px),calc((100vh - 56px) * 1.6));height:auto!important;aspect-ratio:16/10;cursor:default;border-radius:8px;box-shadow:0 20px 60px rgba(0,0,0,.5);}
+  .zoomed canvas{width:100%;height:100%;cursor:default;}
+  .zoomed{overflow:visible!important;}
+  /* the close button sits just outside the top-right corner, so it never covers the camera's own clock or labels */
+  .zoom-x{position:absolute;top:-16px;right:-16px;z-index:6;width:40px;height:40px;border-radius:50%;border:2px solid #1F1F1F;
+    background:#fff;color:#1F1F1F;font-size:24px;line-height:34px;font-weight:700;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.35);}
+  .zoom-x:hover{background:#F5F5F7;}
+  .zoom-x:focus-visible{outline:3px solid #FF6A00;outline-offset:2px;}
+  .cam{background:#1A1A1A;border-radius:8px;overflow:hidden;}
+  .cam canvas{width:100%;aspect-ratio:16/10;display:block;}
+  aside{display:flex;flex-direction:column;gap:10px;min-height:0;}
+  .card{background:var(--card);border-radius:8px;padding:12px 14px;}
+  .card h2{font-size:16px;font-weight:800;color:var(--ink);}
+  .card .sub,.sub{font-size:12.5px;color:var(--ink2);margin-bottom:6px;}
+  /* zone colour swatch = legend key for the same colour on the map */
+  .crow{display:grid;grid-template-columns:12px 1fr auto auto;gap:10px;align-items:center;border-top:1px solid var(--line);padding:6px 2px;}
+  .crow .bar{width:12px;height:12px;border-radius:3px;}
+  .crow .nm{font-size:14px;font-weight:700;}
+  .crow .cm{font-size:11.5px;color:var(--ink2);}
+  .crow .lv{font-size:12px;font-weight:700;color:var(--ok);}
+  .crow .n{font-size:13px;color:var(--ink2);min-width:84px;text-align:right;}
+  .crow .n b{font-size:19px;color:var(--ink);font-weight:800;font-variant-numeric:tabular-nums;}
+  .feed{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;}
+  .tbl{flex:1;min-height:0;overflow:hidden;font-size:12px;font-variant-numeric:tabular-nums;}
+  .tr{display:grid;grid-template-columns:62px 50px 34px 50px 80px 1fr 42px 30px;gap:4px;padding:4px 2px;border-bottom:1px solid var(--line);white-space:nowrap;}
+  .tr .lg{color:var(--orange-ink);font-weight:800;}
+  .tr.h{color:var(--ink2);font-weight:700;border-bottom:1px solid #CFCFD4;}
+  .tr span{overflow:hidden;text-overflow:ellipsis;}
+  .tr .p{font-weight:700;}
+  .tr.new{animation:flash .6s;}
+  @keyframes flash{from{background:var(--orange-tint)}to{background:transparent}}
+  .kpis{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;}
+  .kpi{background:var(--card);border-radius:8px;padding:8px;text-align:center;}
+  .kpi b{display:block;font-size:19px;font-weight:800;font-variant-numeric:tabular-nums;}
+  .kpi span{font-size:12px;color:var(--ink2);}
+  .btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+  button{font:inherit;cursor:pointer;border:1px solid #CFCFD4;background:var(--card);color:var(--ink);border-radius:8px;padding:11px 12px;min-height:44px;font-size:14px;font-weight:700;width:100%;transition:background-color .15s,border-color .15s;}
+  button:hover{border-color:var(--ink);}
+  button:active{transform:translateY(1px);}
+  button:focus-visible{outline:3px solid var(--ink);outline-offset:2px;}
+  /* the one primary action gets the brand pill, like the site's buy buttons */
+  #laneBtn{background:var(--orange);border-color:var(--orange);color:var(--ink);border-radius:25px;}
+  #laneBtn:hover{background:#FF7E22;border-color:#FF7E22;}
+  #laneBtn.on,#heatBtn.on{background:var(--ink);border-color:var(--ink);color:#fff;}
+  #laneBtn.on:hover,#heatBtn.on:hover{background:#3A3A3A;}
+  #resetBtn{color:var(--ink2);}
+  .cc-heat{position:absolute;bottom:34px;left:50%;transform:translateX(-50%);font-size:10px;display:flex;align-items:center;gap:8px;}
+  .cc-heat[hidden]{display:none;}
+  .ramp{display:inline-block;width:90px;height:7px;border-radius:5px;background:linear-gradient(90deg,hsl(240 90% 55%),hsl(180 90% 50%),hsl(120 90% 45%),hsl(60 95% 50%),hsl(0 90% 50%));}
+  /* identity motif: active item = bold text + short orange bar, borrowed from the site's slide indicator */
+  .tabs{display:flex;gap:4px;margin-bottom:8px;border-bottom:1px solid var(--line);}
+  .tab{width:auto;flex:1;border:none;border-radius:0;background:none;color:var(--ink2);font-size:13.5px;font-weight:600;padding:8px 4px;position:relative;white-space:nowrap;}
+  .tab:hover{color:var(--ink);background:none;}
+  .tab.on{color:var(--ink);font-weight:800;}
+  .tab.on::after{content:"";position:absolute;left:22%;right:22%;bottom:-1px;height:4px;border-radius:4px;background:var(--orange);}
+  .tab span{font-size:11.5px;background:#EDEDF0;color:var(--ink);border-radius:8px;padding:1px 7px;margin-left:4px;font-variant-numeric:tabular-nums;}
+  .pane{flex:1;min-height:0;display:flex;flex-direction:column;}
+  .pane[hidden]{display:none;}
+  #pane-cust,#pane-qr{overflow-y:auto;display:block;}
+  #pane-qr[hidden],#pane-cust[hidden]{display:none;}
+  .qrtop{display:flex;gap:12px;align-items:center;}
+  .qrtop canvas{width:84px;height:84px;border-radius:6px;background:#fff;border:1px solid var(--line);flex:none;}
+  .qrtop b{display:block;font-size:15px;font-weight:800;} .qrtop span{font-size:12.5px;color:var(--ink2);}
+  .serving{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px;}
+  .serving div{background:var(--page);border-radius:8px;padding:6px;text-align:center;}
+  .serving small{display:block;font-size:11px;color:var(--ink2);font-weight:600;}
+  .serving b{font-size:17px;font-weight:800;font-variant-numeric:tabular-nums;}
+  .phone{margin-top:8px;background:var(--orange-tint);border-radius:12px;padding:10px 12px;font-size:13px;}
+  .phone .pn{font-size:11px;color:var(--orange-ink);font-weight:700;} .phone .pc{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums;}
+  .phone .pp{color:var(--ink2);font-weight:600;}
+  .qi{display:grid;grid-template-columns:48px 1fr 50px 58px;gap:6px;padding:6px;border-bottom:1px solid var(--line);font-size:13px;}
+  .qi b{font-weight:800;} .qi .w{text-align:right;font-variant-numeric:tabular-nums;} .qi .e{color:var(--ink2);text-align:right;}
+  .qi.called{background:var(--orange-tint);} .qi.called .e{color:var(--orange-ink);font-weight:800;}
+  .qlog{font-size:12px;color:var(--ink2);line-height:1.6;font-variant-numeric:tabular-nums;}
+  .clist{font-size:13px;}
+  .ci{display:grid;grid-template-columns:62px 1fr 56px;gap:8px;padding:7px 8px;border-radius:6px;cursor:pointer;border-bottom:1px solid var(--line);}
+  .ci:hover{background:var(--page);} .ci.sel{background:var(--orange-tint);box-shadow:inset 0 0 0 1px var(--orange);}
+  .ci b{font-weight:800;} .ci .t{text-align:right;font-variant-numeric:tabular-nums;}
+  .cd{background:var(--page);border-radius:8px;padding:10px 12px;margin-bottom:8px;font-size:13px;}
+  .cd-h{display:flex;align-items:center;gap:8px;margin-bottom:6px;}
+  .cd-h b{font-size:17px;font-weight:800;}
+  .pill{font-size:12px;font-weight:700;border-radius:6px;padding:2px 8px;background:#fff;color:var(--ink);}
+  .cd-g{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;}
+  .cd-g span{color:var(--ink2);} .cd-g b{font-weight:700;}
+  .jr{margin-top:6px;color:var(--ink2);line-height:1.5;} .jr i{font-style:normal;color:var(--ink);font-weight:700;}
+  .cd small{display:block;margin-top:6px;color:var(--ink2);font-size:11.5px;}
+  /* scenario picker = segmented control with the same orange-bar motif */
+  .scns{display:grid;grid-template-columns:repeat(3,1fr);gap:0;background:var(--card);border-radius:8px;padding:4px;}
+  .scn{border:none;border-radius:6px;padding:7px 6px;font-size:13.5px;line-height:1.2;color:var(--ink2);font-weight:600;position:relative;}
+  .scn small{display:block;font-size:11.5px;font-weight:700;color:var(--ink2);}
+  .scn:hover{background:var(--page);color:var(--ink);}
+  .scn.on{background:var(--page);color:var(--ink);font-weight:800;}
+  .scn.on::after{content:"";position:absolute;left:30%;right:30%;bottom:3px;height:4px;border-radius:4px;background:var(--orange);}
+  .keys{font-size:12px;color:var(--ink2);text-align:center;}
+  /* ── layout pitch panel ── */
+  .story{flex:1;min-height:0;display:flex;flex-direction:column;}
+  .steps{display:grid;grid-template-columns:repeat(6,1fr);gap:0;border-bottom:1px solid var(--line);margin-bottom:10px;}
+  .stp{border:none;border-radius:0;background:none;padding:6px 2px 10px;min-height:44px;font-size:12.5px;font-weight:600;color:var(--ink2);line-height:1.2;position:relative;}
+  .stp small{display:block;font-size:11.5px;font-weight:800;}
+  .stp:hover{color:var(--ink);}
+  .stp.on{color:var(--ink);font-weight:800;}
+  .stp.on::after{content:"";position:absolute;left:25%;right:25%;bottom:-1px;height:4px;border-radius:4px;background:var(--orange);}
+  #panel{flex:1;min-height:0;overflow-y:auto;font-size:13px;}
+  #panel h3{font-size:14px;font-weight:800;margin:2px 0 6px;}
+  .bar-row{display:grid;grid-template-columns:128px 1fr 64px;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line);}
+  .bar-row .lb b{display:block;font-weight:700;font-size:13px;} .bar-row .lb span{font-size:11.5px;color:var(--ink2);}
+  .bar-row .v{text-align:right;font-weight:800;font-variant-numeric:tabular-nums;}
+  .track{height:10px;background:#EDEDF0;border-radius:5px;overflow:hidden;}
+  .fill{height:100%;background:#8A8A90;border-radius:5px;}
+  .fill.hot{background:var(--orange);}
+  .tag{font-size:11px;font-weight:800;border-radius:4px;padding:1px 6px;margin-left:4px;vertical-align:1px;}
+  .tag.hot{background:var(--orange-tint);color:var(--orange-ink);} .tag.cold{background:#EAF1FB;color:#1F4E8C;}
+  .note{background:var(--page);border-radius:8px;padding:9px 11px;margin-top:10px;line-height:1.45;}
+  .note b{font-weight:800;}
+  .swap{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center;background:var(--page);border-radius:8px;padding:10px;margin:6px 0;}
+  .swap .to{font-size:20px;font-weight:800;color:var(--ink2);}
+  .swap b{display:block;font-weight:800;} .swap span{font-size:12px;color:var(--ink2);}
+  .tiles{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0;}
+  .tiles div{background:var(--page);border-radius:8px;padding:8px 6px;text-align:center;}
+  .tiles b{display:block;font-size:17px;font-weight:800;font-variant-numeric:tabular-nums;}
+  .tiles span{font-size:11.5px;color:var(--ink2);line-height:1.25;display:block;}
+  .ba{display:grid;grid-template-columns:110px 1fr 70px;gap:8px;align-items:center;padding:3px 0;border-bottom:1px solid var(--line);font-size:12.5px;}
+  .ba .two{display:grid;gap:3px;} .ba .v{text-align:right;font-variant-numeric:tabular-nums;color:var(--ink2);}
+  .legend{display:flex;gap:14px;font-size:12px;color:var(--ink2);margin:4px 0;}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px;}
+  .thumb{width:100%;aspect-ratio:16/10;border-radius:8px;background:var(--page);display:block;}
+  .thumbs{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px;} .thumbs small{font-size:11.5px;color:var(--ink2);font-weight:700;}
+  .navb{display:grid;grid-template-columns:1fr 2fr;gap:8px;}
+  #nextBtn,#moveBtn{background:var(--orange);border-color:var(--orange);color:var(--ink);border-radius:25px;}
+  #nextBtn:hover,#moveBtn:hover{background:#FF7E22;border-color:#FF7E22;}
+  #nextBtn.quiet{background:var(--card);border-color:#CFCFD4;border-radius:8px;}
+  #moveBtn[hidden]{display:none;}
+  #ffBtn.on{background:var(--ink);border-color:var(--ink);color:#fff;}
+  [data-show][hidden]{display:none !important;}
+  /* hourly conversion chart */
+  .hc{position:relative;height:150px;margin:8px 0 2px 30px;border-bottom:1px solid #CFCFD4;display:flex;align-items:flex-end;gap:6px;padding:0 4px;}
+  .hc .grid{position:absolute;left:0;right:0;border-top:1px solid var(--line);pointer-events:none;}
+  .hc .grid span{position:absolute;left:-30px;top:-8px;font-size:11px;color:var(--ink2);width:26px;text-align:right;}
+  .hc .col{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;position:relative;outline-offset:2px;cursor:default;}
+  .hc .bar{width:100%;max-width:26px;border-radius:4px 4px 0 0;background:#8A8A90;}
+  .hc .col.after .bar{background:var(--orange);}
+  .hc .col.part .bar{opacity:.45;}
+  .hc .col .tip{display:none;position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;font-size:12px;line-height:1.35;padding:6px 8px;border-radius:6px;white-space:nowrap;z-index:5;}
+  .hc .col:hover .tip,.hc .col:focus .tip{display:block;}
+  .hc .col:focus-visible{outline:2px solid var(--ink);}
+  .hc .move{position:absolute;top:-4px;bottom:0;border-left:2px dashed var(--ink);}
+  .hc .move span{position:absolute;top:-2px;left:4px;font-size:11px;font-weight:800;white-space:nowrap;background:var(--card);padding:0 3px;}
+  .hx{display:flex;gap:6px;margin-left:30px;padding:0 4px;}
+  .hx span{flex:1;text-align:center;font-size:11px;color:var(--ink2);font-variant-numeric:tabular-nums;}
+  .modes{display:grid;grid-template-columns:1fr 1fr;gap:0;background:var(--card);border-radius:8px;padding:4px;}
+  .mode{border:none;border-radius:6px;padding:10px 6px 13px;font-size:14.5px;line-height:1.2;color:var(--ink2);font-weight:600;position:relative;}
+  .mode small{display:block;font-size:11.5px;font-weight:700;color:var(--ink2);}
+  .mode:hover{background:var(--page);color:var(--ink);}
+  .mode.on{background:var(--page);color:var(--ink);font-weight:800;}
+  .mode.on::after{content:"";position:absolute;left:32%;right:32%;bottom:3px;height:4px;border-radius:4px;background:var(--orange);}
+  #toAnalysis{background:var(--orange);border-color:var(--orange);color:var(--ink);border-radius:25px;}
+  #toAnalysis:hover{background:#FF7E22;border-color:#FF7E22;}
+  .feed h2{margin-bottom:2px;}
+  /* combined view has more controls: compact zone list, keep room for the raw data table */
+  aside{overflow-y:auto;}
+  .crow{padding:3px 2px;}
+  .crow .lv.off{color:#B91C1C;}
+  .crow.cam-off .nm,.crow.cam-off .n{opacity:.5;}
+  .camsw{font:inherit;font-size:11px;font-weight:700;padding:3px 8px;min-height:26px;width:auto;border-radius:6px;}
+  .camsw.on{background:#B91C1C;border-color:#B91C1C;color:#fff;}
+  .tests{background:var(--card);border-radius:8px;padding:8px 12px;font-size:12.5px;}
+  .tests b{display:block;font-size:13px;font-weight:800;margin-bottom:2px;}
+  .tests p{color:var(--ink2);margin-bottom:6px;line-height:1.35;}
+  .tests button{font-size:13px;min-height:36px;padding:7px 10px;}
+  .crow .cm{display:inline;margin-left:6px;}
+  .crow .nm{display:inline;}
+  .feed[data-show]{min-height:170px;}
+  .card{padding:10px 14px;}
+  button:disabled{cursor:not-allowed;opacity:.45;}
+  .dlmenu[hidden]{display:none;}
+  .dlmenu button{font-size:13px;padding:8px 10px;line-height:1.25;}
+  .dlmenu small{display:block;font-size:11.5px;font-weight:500;color:var(--ink2);}
+  #dlBtn[aria-expanded="true"]{background:var(--ink);border-color:var(--ink);color:#fff;}
+  @media (prefers-reduced-motion:reduce){ .tr.new{animation:none;} button{transition:none;} }
+  @media (max-width:1000px){ main{grid-template-columns:1fr;} .app{height:auto;} .step{min-width:0;border-left:none;padding-left:0;margin-left:0;} .cams{grid-template-columns:repeat(2,1fr);} .tbl{max-height:320px;} .scene{aspect-ratio:16/10;} }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand"><h1>Smart<em>Flow</em> AI</h1><p data-i18n="sub">Door counts and live camera data · click any camera to enlarge it</p></div>
+    <div class="live" id="feedState"><i></i><div><span id="feedText">Live feed to the dashboard</span><small data-i18n="simNote">Simulated shoppers, mock camera and till data</small></div></div>
+    <div class="restricted" role="note"><b data-i18n="restrTitle">Restricted · authorised personnel only</b><small data-i18n="restrText">Live camera views can show identifiable people, which is personal data under PDPA. Staff use the anonymous dashboard.</small></div>
+    <div class="step"><b id="stepTitle"></b><span id="stepText"></span></div>
+  </header>
+  <main>
+    <div class="left">
+      <div class="scene" tabindex="0" role="button" aria-label="Store overview camera. Press Enter to enlarge">
+        <canvas id="c" width="1920" height="1200" aria-label="Live store camera view with tracked visitors"></canvas>
+        <div class="cctv" aria-hidden="true">
+          <i class="cn c1"></i><i class="cn c2"></i><i class="cn c3"></i><i class="cn c4"></i>
+          <div class="cc-col cc-left">
+            <div class="cc-row"><span class="rec">● REC</span> CAM-00 · STORE OVERVIEW</div>
+            <div class="cc-row cc-count" id="ffLine">ENTRY 0 · EXIT 0 · INSIDE 0</div>
+            <div class="cc-row cc-sub" id="ffLast">Waiting for the first door crossing</div>
+          </div>
+          <div class="cc-col cc-right">
+            <div class="cc-row" id="camClock"></div>
+            <div class="cc-row cc-stay">AVG VISIT<b id="stayVal">-</b></div>
+          </div>
+          <div class="cc-row cc-bl">1920×1080 · 25 FPS · H.265 · U Mobile 5G uplink</div>
+          <div class="cc-row cc-br" id="trackInfo">AI TRACKING ON</div>
+          <div class="cc-row cc-heat" id="heatLegend" hidden>HEATMAP · where visitors spend time <span class="ramp"></span> less → more</div>
+        </div>
+      </div>
+      <div class="cams" id="cams"></div>
+    </div>
+    <aside>
+      <div class="card" data-show="live">
+        <h2><span data-i18n="zoneCams">Zone cameras</span> <span class="sub" style="font-weight:500" data-i18n="zoneCamsSub">· one per zone, people in view now</span></h2>
+        <div id="camList"></div>
+      </div>
+      <div class="card feed" data-show="live">
+        <h2 data-i18n="rawTitle">Raw camera data</h2>
+        <div class="sub"><span data-i18n="rawSub">1 row = 1 person seen in 1 frame · 5 fps per camera</span> · <span id="capInfo">0 frames · 0 rows · - ms 5G delay</span></div>
+        <div class="tbl">
+          <div class="tr h"><span data-i18n="hTime">time</span><span data-i18n="hCam">camera</span><span data-i18n="hFrame">frame</span><span data-i18n="hVis">visitor</span><span>x, y (m)</span><span data-i18n="hZone">zone</span><span data-i18n="hInZone">in zone</span><span data-i18n="hConf">conf</span></div>
+          <div id="rows"></div>
+        </div>
+      </div>
+      <div class="kpis" data-show="live">
+        <div class="kpi"><b id="kIn">0</b><span data-i18n="kIn">Walked in (door count)</span></div>
+        <div class="kpi"><b id="kOut">0</b><span data-i18n="kOut">Walked out</span></div>
+        <div class="kpi"><b id="kNow">0</b><span data-i18n="kNow">Inside now</span></div>
+      </div>
+      <div class="scns" data-show="live">
+        <button class="scn on"><small>1</small><span data-i18n="scn1">Observe flow</span></button>
+        <button class="scn"><small>2</small><span data-i18n="scn2">Spot a problem</span></button>
+        <button class="scn"><small>3</small><span data-i18n="scn3">Respond (queue)</span></button>
+      </div>
+      <div class="btns" data-show="live">
+        <button id="heatBtn" aria-pressed="false">Show heatmap &amp; flow</button>
+        <button id="dlBtn" aria-expanded="false" aria-controls="dlMenu" data-i18n="dl">Download mock data</button>
+      </div>
+      <div data-show="live">
+        <div class="btns dlmenu" id="dlMenu" hidden>
+          <button data-dl="camera"><span data-i18n="dlCam">Camera data</span><small data-i18n="dlCamS">noisy, like a real detector</small></button>
+          <button data-dl="truth"><span data-i18n="dlTruth">Ground truth</span><small data-i18n="dlTruthS">true positions, for scoring</small></button>
+          <button data-dl="door"><span data-i18n="dlDoor">Door events</span><small data-i18n="dlDoorS">every counting-line crossing</small></button>
+          <button data-dl="events"><span data-i18n="dlEv">Scenario events</span><small data-i18n="dlEvS">queue spill, lane opened</small></button>
+        </div>
+      </div>
+      <!-- Layout analysis (busy spots, stay time, best sellers) is switched off for now: no real sales data yet -->
+      <div class="btns">
+        <button id="ffBtn" aria-pressed="false">Fast-forward 4x</button>
+        <button id="restartBtn" data-i18n="restart">Restart demo</button>
+      </div>
+      <div class="keys" data-i18n="keys">Click any camera to enlarge · Esc closes · Keys: 1-3 scenario · + / - counter · H heatmap · F fast · R restart</div>
+    </aside>
+  </main>
+</div>
+<script>
+// ════════════════════════════════════════════════════════════
+// SmartFlow AI: 1.1 camera capture demo (simulated people only)
+// Shows cameras capturing movement and the RAW data they produce.
+// Raw rows include realistic camera errors; the ground-truth file holds the true answer for scoring.
+// Every row is also broadcast live on BroadcastChannel 'smartflow-store-01' for the dashboard (same site only).
+// All times use the sim clock (simNow), so fast-forward keeps timestamps consistent.
+// Every frame the detections message lists the cameras that are working ("cameras"), so a broken camera can be told apart from an empty zone.
+// Situations (picked on the dashboard for scenarios 2 and 3): queue spillover, store over capacity, a crowd blocking the aisle, a camera going offline.
+// No interpretation here: that is processing.js (component 2), alerts.js (component 3) and the dashboard (component 4).
+// ════════════════════════════════════════════════════════════
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const VW = 960, VH = 600; ctx.scale(2, 2);
+
+const WX = 20, WY = 14;
+const TW = 27, TH = 13.5, ZS = 26, OX = 398, OY = 92;
+const iso = (x, y, z = 0) => ({ x: OX + (x - y) * TW, y: OY + (x + y) * TH - z * ZS });
+
+// ── Zones (one camera each) ──
+const ZONES = [
+  { id:'entrance', name:'Entrance',               cam:'CAM-01', x:0,  y:6, w:6,  d:8, color:'#38bdf8' },
+  { id:'device',   name:'Device Zone',            cam:'CAM-02', x:6,  y:6, w:14, d:8, color:'#a78bfa' },
+  { id:'access',   name:'Accessories Zone',       cam:'CAM-03', x:6,  y:0, w:6,  d:6, color:'#34d399' },
+  { id:'consult',  name:'Consultation & Sign-up', cam:'CAM-04', x:12, y:0, w:8,  d:6, color:'#f472b6' },
+  { id:'checkout', name:'Checkout',               cam:'CAM-05', x:0,  y:0, w:6,  d:6, color:'#fbbf24' },
+];
+const Z = Object.fromEntries(ZONES.map(z => [z.id, z]));
+const zoneAt = (x, y) => ZONES.find(z => x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.d);
+
+// ── Walls between zones (gaps = doors) ──
+const WALL_H = 1.15, WT = 0.2;
+function wallRun(axis, at, from, to, gaps) {
+  const out = []; let a = from;
+  for (const [g0, g1] of [...gaps, [to, to]]) {
+    if (g0 > a) out.push(axis === 'x' ? { x:a, y:at - WT/2, w:g0 - a, d:WT } : { x:at - WT/2, y:a, w:WT, d:g0 - a });
+    a = g1;
+  }
+  return out;
+}
+const WALLS = [
+  ...wallRun('x', 6, 0, 20, [[1.0, 2.6], [8.4, 10.0], [15.2, 16.8]]),
+  ...wallRun('y', 6, 0, 6, [[3.6, 5.2]]),
+  ...wallRun('y', 12, 0, 6, [[3.6, 5.2]]),
+  ...wallRun('y', 6, 6, 14, [[9.2, 10.8]]),
+];
+const DOORS = [ {x:1.8,y:6}, {x:9.2,y:6}, {x:16,y:6}, {x:6,y:4.4}, {x:12,y:4.4}, {x:6,y:10} ];
+const FRONT_DOOR = { x0:2.6, x1:4.4 };
+const EXIT_DOOR  = { y0:2.6, y1:4.2 };
+
+// ── Furniture ──
+const TABLES = [ {x:7.6,y:7.7},{x:11.6,y:7.7},{x:15.6,y:7.7},{x:7.6,y:11.0},{x:11.6,y:11.0},{x:15.6,y:11.0} ]
+  .map(t => ({ ...t, w:2.6, d:1.1, h:0.85, kind:'table', color:'#cbd5e1' }));
+const RACKS = [ {x:6.6,y:0.3,w:4.8,d:0.7,h:1.7}, {x:7.4,y:2.6,w:3.4,d:0.8,h:1.25} ].map(r => ({ ...r, kind:'rack', color:'#94a3b8' }));
+const DESKS = [ {x:13.2,y:1.0}, {x:16.6,y:1.0} ].map(d => ({ ...d, w:1.8, d:0.9, h:0.75, kind:'desk', color:'#a8a29e' }));
+// 4 checkout counters side by side, one per lane (lane 1 is always open; lanes 2-4 open one at a time)
+const LANE_X = [1.8, 3.0, 4.2, 5.4], LANE_MAX = [17, 4, 4, 4], SERVE_Y = 2.1, LANES_TOTAL = LANE_X.length;
+const COUNTERS = LANE_X.map((x, i) => ({ x:x - 0.5, y:0.8, w:1.0, d:0.9, h:0.9, kind:'counter', lane:i }));
+const FURN = [...TABLES, ...RACKS, ...DESKS, ...COUNTERS];
+const SOLIDS = [...WALLS, ...FURN];
+
+// ════════════ Path finding (grid A*): people never walk through walls or furniture ════════════
+const CELL = 0.25, GW = WX / CELL, GH = WY / CELL, INF = 0.22;
+const grid = new Uint8Array(GW * GH);
+for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) {
+  const cx = (gx + .5) * CELL, cy = (gy + .5) * CELL;
+  let b = cx < 0.3 || cy < 0.3 || cx > WX - 0.3 || cy > WY - 0.3;
+  if (!b) for (const s of SOLIDS) if (cx > s.x - INF && cx < s.x + s.w + INF && cy > s.y - INF && cy < s.y + s.d + INF) { b = true; break; }
+  grid[gy * GW + gx] = b ? 1 : 0;
+}
+function free(x, y) { const gx = Math.floor(x / CELL), gy = Math.floor(y / CELL); return gx >= 0 && gy >= 0 && gx < GW && gy < GH && !grid[gy * GW + gx]; }
+function nearestFree(x, y) {
+  if (free(x, y)) return { x, y };
+  for (let r = 1; r < 24; r++) for (let a = 0; a < 16; a++) {
+    const nx = x + Math.cos(a * Math.PI / 8) * r * CELL, ny = y + Math.sin(a * Math.PI / 8) * r * CELL;
+    if (free(nx, ny)) return { x:nx, y:ny };
+  }
+  return { x, y };
+}
+function lineFree(ax, ay, bx, by) {
+  const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 0.08));
+  for (let i = 0; i <= n; i++) if (!free(ax + (bx - ax) * i / n, ay + (by - ay) * i / n)) return false;
+  return true;
+}
+function findPath(ax, ay, bx, by) {
+  const s = nearestFree(ax, ay), g = nearestFree(bx, by);
+  if (lineFree(s.x, s.y, g.x, g.y)) return [g];
+  const N = GW * GH, gS = new Float32Array(N).fill(1e9), came = new Int32Array(N).fill(-1), closed = new Uint8Array(N);
+  const si = Math.floor(s.y / CELL) * GW + Math.floor(s.x / CELL), gi = Math.floor(g.y / CELL) * GW + Math.floor(g.x / CELL);
+  const gx = gi % GW, gy = (gi / GW) | 0;
+  const h = i => { const dx = Math.abs(i % GW - gx), dy = Math.abs(((i / GW) | 0) - gy); return Math.max(dx, dy) + 0.414 * Math.min(dx, dy); };
+  const heap = [[h(si), si]]; gS[si] = 0;
+  const push = it => { heap.push(it); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0;
+    for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
+  let found = false;
+  while (heap.length) {
+    const [, cur] = pop();
+    if (closed[cur]) continue; closed[cur] = 1;
+    if (cur === gi) { found = true; break; }
+    const cx = cur % GW, cy = (cur / GW) | 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      const nx = cx + dx, ny = cy + dy;
+      if (nx < 0 || ny < 0 || nx >= GW || ny >= GH) continue;
+      const ni = ny * GW + nx;
+      if (grid[ni] || closed[ni]) continue;
+      if (dx && dy && (grid[cy * GW + nx] || grid[ny * GW + cx])) continue;
+      const ng = gS[cur] + (dx && dy ? 1.414 : 1);
+      if (ng < gS[ni]) { gS[ni] = ng; came[ni] = cur; push([ng + h(ni), ni]); }
+    }
+  }
+  if (!found) return [g];
+  const cells = []; for (let i = gi; i !== -1 && i !== si; i = came[i]) cells.push({ x:(i % GW + .5) * CELL, y:(((i / GW) | 0) + .5) * CELL });
+  cells.reverse(); cells[cells.length - 1] = g;
+  const pts = [s, ...cells], out = []; let i = 0;
+  while (i < pts.length - 1) { let j = pts.length - 1; while (j > i + 1 && !lineFree(pts[i].x, pts[i].y, pts[j].x, pts[j].y)) j--; out.push(pts[j]); i = j; }
+  return out;
+}
+
+// ════════════ Shopper settings for this pitch ════════════
+// The 3 scenarios from the challenge: observe flow, spot a queue, respond.
+// 2 and 3 are the same heavy rush on purpose: one extra counter is not enough, it takes 3 or 4 open lanes to clear the Entrance.
+// In 2 the operator opens (+1) and closes (-1) counters from the dashboard; in 3 the supervisor responds by itself, one counter at a time.
+// buy = chance a shopper heads to checkout after a display (null = use each product's own rate)
+const PHASES = [
+  { title:'Scenario 1 · Observe flow', text:'Ordinary day. 7 cameras (5 zone cameras and 2 overhead door cameras) capture arrivals, people waiting and people passing through, and send raw position data over 5G.',
+    spawn:1.5, buy:null, dwell:[3, 6] },
+  { title:'Scenario 2 · Spot a queue', text:'Rush hour. The checkout line grows through the door and into the Entrance. Open counters one at a time with +1 counter on the dashboard: one extra counter is not enough, the line only clears with 3 or 4 open. Close them again with -1 counter.',
+    spawn:0.95, buy:0.95, dwell:[1.5, 3] },
+  { title:'Scenario 3 · Respond', text:'Same rush. The supervisor opens a staffed counter and arrivals split between the lines. If the line still reaches the Entrance 20 s later, the next counter opens, up to 4. Watch the passage clear and the lines shift back toward the counters.',
+    spawn:0.95, buy:0.95, dwell:[1.5, 3] },
+  { title:'', text:'', spawn:0.42, buy:0.15, dwell:[6, 10] },   // 3: a crowd arriving at once and staying (store over capacity)
+];
+// Scenarios 2 (Spot) and 3 (Respond) can be about different situations, picked from the dashboard's dropdowns.
+// To add a situation: add it here, give it a title and text for Spot and Respond, and handle it in startSituation() / situationTick().
+const SITUATIONS = ['queue', 'capacity', 'aisle', 'camera'];
+const SIT_TEXT = {
+  en: {
+    queue: [null, { title:'Scenario 2 · Spot: queue spillover', text:'Rush hour. The checkout line grows through the door and into the Entrance. Open counters one at a time with +1 counter on the dashboard: one extra counter is not enough, the line only clears with 3 or 4 open. Close them again with -1 counter.' },
+                  { title:'Scenario 3 · Respond (queue spillover)', text:'Same rush. When the queue alert appears, press Acknowledge on the dashboard: a cashier walks over and opens the next counter. If the line still reaches the Entrance 20 s later the alert asks again; each Acknowledge sends one more cashier, up to 4 counters.' }],
+    capacity: [null, { title:'Scenario 2 · Spot: store over capacity', text:'A crowd arrives at once and few leave. People inside climb past the store capacity set on the dashboard. The dashboard warns at 90% and raises Over capacity at 100%. Press Acknowledge: a staff member walks to the front door and controls entry, holding new shoppers outside whenever the store is full.' },
+                     { title:'Scenario 3 · Respond: store over capacity', text:'Same crowd. When the capacity alert appears, press Acknowledge on the dashboard: a staff member walks to the front door and controls entry. Whenever the store is full they hold new shoppers outside, and let them in again below 90% of capacity.' }],
+    aisle: [null, { title:'Scenario 2 · Spot: crowd blocks the aisle', text:'A group of 5 stops to chat in the main aisle between the phone tables and stays there. After 20 s the dashboard raises Walkway blocked and rings the group on the floor plan. Press Acknowledge: a floor staff member walks over and guides the group aside.' },
+                  { title:'Scenario 3 · Respond: crowd blocks the aisle', text:'Same group. When Walkway blocked appears, press Acknowledge on the dashboard: a floor staff member walks over and guides the group aside. The walkway clears and the alert resolves.' }],
+    camera: [null, { title:'Scenario 2 · Spot: camera offline', text:'CAM-03 (Accessories) stops sending. The dashboard greys out that zone, shows NO SIGNAL in its anonymous view, marks counts as a minimum and raises Camera offline. Press Acknowledge: IT is sent and the camera is back 20 s later.' },
+                   { title:'Scenario 3 · Respond: camera offline', text:'CAM-03 stops sending and IT is alerted. The camera is fixed and back 30 s later: the zone comes back to life, counts are complete again and the alert resolves.' }],
+  },
+  ms: {
+    queue: [null, { title:'Senario 2 · Kesan: limpahan barisan', text:'Waktu sibuk. Barisan kaunter memanjang melalui pintu hingga ke Pintu Masuk. Buka kaunter satu demi satu dengan +1 kaunter di papan pemantauan: satu kaunter tambahan tidak cukup, barisan hanya lapang dengan 3 atau 4 kaunter. Tutup semula dengan -1 kaunter.' },
+                  { title:'Senario 3 · Bertindak (limpahan barisan)', text:'Waktu sibuk yang sama. Apabila amaran barisan muncul, tekan Akui di papan pemantauan: seorang juruwang datang dan membuka kaunter seterusnya. Jika barisan masih sampai ke Pintu Masuk 20 s kemudian amaran muncul semula; setiap Akui menghantar seorang lagi, sehingga 4 kaunter.' }],
+    capacity: [null, { title:'Senario 2 · Kesan: kedai melebihi kapasiti', text:'Ramai orang tiba serentak dan sedikit yang keluar. Bilangan di dalam melepasi kapasiti kedai yang ditetapkan di papan pemantauan. Amaran pada 90% dan Melebihi kapasiti pada 100%. Tekan Akui: seorang staf pergi ke pintu depan dan mengawal kemasukan, menahan pembeli baharu di luar apabila kedai penuh.' },
+                     { title:'Senario 3 · Bertindak: kedai melebihi kapasiti', text:'Orang ramai yang sama. Apabila amaran kapasiti muncul, tekan Akui di papan pemantauan: seorang staf pergi ke pintu depan dan mengawal kemasukan. Apabila kedai penuh, pembeli baharu ditahan di luar dan dibenarkan masuk semula bawah 90% kapasiti.' }],
+    aisle: [null, { title:'Senario 2 · Kesan: orang ramai menghalang laluan', text:'Sekumpulan 5 orang berhenti berbual di laluan utama antara meja telefon dan terus berdiri di situ. Selepas 20 s papan pemantauan memberi amaran Laluan terhalang dan menandakan kumpulan itu pada pelan lantai. Tekan Akui: seorang staf lantai datang dan mengalihkan kumpulan itu ke tepi.' },
+                  { title:'Senario 3 · Bertindak: orang ramai menghalang laluan', text:'Kumpulan yang sama. Apabila amaran Laluan terhalang muncul, tekan Akui di papan pemantauan: seorang staf lantai datang dan mengalihkan kumpulan itu ke tepi. Laluan menjadi lapang dan amaran selesai.' }],
+    camera: [null, { title:'Senario 2 · Kesan: kamera luar talian', text:'CAM-03 (Aksesori) berhenti menghantar. Papan pemantauan menjadikan zon itu kelabu, menunjukkan TIADA ISYARAT dalam paparan tanpa nama, menandakan kiraan sebagai minimum dan memberi amaran Kamera luar talian. Tekan Akui: IT dihantar dan kamera hidup semula 20 s kemudian.' },
+                   { title:'Senario 3 · Bertindak: kamera luar talian', text:'CAM-03 berhenti menghantar dan IT dimaklumkan. Kamera dibaiki dan hidup semula 30 s kemudian: zon itu aktif semula, kiraan lengkap semula dan amaran selesai.' }],
+  },
+};
+let sit = 'queue';           // which situation scenarios 2 and 3 are about
+let capLimit = 50;           // store capacity, set on the dashboard (sent with every scenario load and when it changes)
+let entryPaused = false, waitingOutside = 0, entryBy = '';   // front door held by staff (overcrowding)
+let sitT = 0, sitStage = 0;  // timer and step of the current situation
+const PHASES_MS = [   // the same scenario titles and texts in Malay (top-bar language switch)
+  { title:'Senario 1 · Lihat aliran', text:'Hari biasa. 7 kamera (5 kamera zon dan 2 kamera pintu dari atas) merakam ketibaan, orang menunggu dan orang lalu-lalang, dan menghantar data kedudukan mentah melalui 5G.' },
+  { title:'Senario 2 · Kesan barisan', text:'Waktu sibuk. Barisan kaunter memanjang melalui pintu hingga ke Pintu Masuk. Buka kaunter satu demi satu dengan +1 kaunter di papan pemantauan: satu kaunter tambahan tidak cukup, barisan hanya lapang dengan 3 atau 4 kaunter. Tutup semula dengan -1 kaunter.' },
+  { title:'Senario 3 · Bertindak', text:'Waktu sibuk yang sama. Penyelia membuka kaunter berstaf dan pelanggan berpecah antara barisan. Jika barisan masih sampai ke Pintu Masuk 20 s kemudian, kaunter seterusnya dibuka, sehingga 4. Lihat laluan menjadi lapang dan barisan berundur ke kaunter.' },
+];
+let simT = 0, lanes = 1, scn = 0;   // lanes = how many checkout counters are open (1 to 4)
+let simEpoch = Date.now();   // sim clock = real time at restart + simulated seconds, so timestamps stay right in fast-forward
+const simNow = () => simEpoch + simT * 1000;
+function phaseIdx() { return scn === 0 ? 0 : sit === 'queue' ? scn : sit === 'capacity' ? 3 : 0; }   // shopper behaviour for the current scenario
+let respondT = 0;   // scenario 3: seconds until the supervisor checks the Entrance again
+const mmss = s => `${Math.floor(s / 60)}:${pad(Math.floor(s % 60))}`;
+const clock2 = s => `${pad(Math.floor(s / 60))}:${pad(Math.floor(s % 60))}`;   // 00:00 style
+const secsInStore = p => (simNow() - p.enterT) / 1000;
+const secsInZone = p => (simNow() - p.zoneSince) / 1000;
+
+// ════════════ People ════════════
+const SHIRTS = ['#3b82f6','#ec4899','#8b5cf6','#10b981','#f59e0b','#f97316','#06b6d4','#ef4444','#64748b'];
+const SKIN = ['#f5d0a9','#e0ac69','#c68642','#8d5524','#ffd9b3'];
+const HAIR = ['#2c1810','#1a1a1a','#4a2c17','#6b4423'];
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const rand = (a, b) => a + Math.random() * (b - a);
+let people = [], joinSeq = 0, spawnT = 0, visitorSeq = 0, stays = [];
+const server = LANE_X.map(() => null);
+const slotPos = (lane, i) => ({ x: LANE_X[lane], y: 2.75 + i * 0.62 });
+
+function makePerson(x, y) {
+  return { id: 'V-' + String(++visitorSeq).padStart(4, '0'), x, y, zoneId:null, zoneSince:simNow(), enterT:simNow(), zlog:[], trail:[], trailT:0, dist:0, path:[], state:'walk', next:null, timer:0, visits:0, alpha:1, inQ:false,
+    shirt:pick(SHIRTS), skin:pick(SKIN), hair:pick(HAIR), s:rand(0.92, 1.08), speed:rand(2.6, 3.4), ph:Math.random() * 6,
+    stops:[], seen:new Set(), period, trackId:null, trackSince:simNow() };
+}
+function spotIn(zid) {
+  let p;
+  if (zid === 'device') { const t = pick(TABLES); p = { x:rand(t.x + 0.2, t.x + t.w - 0.2), y: Math.random() < .5 ? t.y - 0.5 : t.y + t.d + 0.5 }; }
+  else if (zid === 'access') p = Math.random() < .5 ? { x:rand(6.9, 11.1), y:1.35 } : { x:rand(7.6, 10.6), y: Math.random() < .5 ? 2.1 : 3.75 };
+  else if (zid === 'consult') p = Math.random() < .5 ? { x:rand(13.4, 18.2), y:2.45 } : { x:rand(13, 19), y:rand(3.6, 5.2) };
+  else p = { x:rand(0.8, 5.2), y:rand(7, 12.5) };
+  return nearestFree(p.x, p.y);
+}
+function pickZone(w) { let t = 0; for (const k in w) t += w[k]; let r = Math.random() * t; for (const k in w) { r -= w[k]; if (r <= 0) return k; } return 'device'; }
+function goTo(p, pt, next) { p.path = findPath(p.x, p.y, pt.x, pt.y); p.state = 'walk'; p.next = next; }
+// ════════════ Displays and products ════════════
+// 8 displays: 6 phone tables + 2 accessory racks. Each display holds one product group.
+// pull = how strongly a product draws shoppers, conv = chance a stop ends in a sale (simulation settings, not real figures)
+const DISPLAYS = [
+  ...TABLES.map((t, i) => ({ obj:t, name:['Table D', 'Table E', 'Table F', 'Table A', 'Table B', 'Table C'][i] })),   // A-C front row, D-F back row; A and D sit by the door
+  { obj:RACKS[0], name:'Wall rack' }, { obj:RACKS[1], name:'Centre rack' },
+];
+const PRODUCTS = [
+  { name:'Flagship phones',    pull:12, conv:0.32, dwell:[5, 9] },
+  { name:'Mid-range phones',   pull:7,  conv:0.28, dwell:[4, 7] },
+  { name:'Tablets',            pull:3,  conv:0.18, dwell:[3, 6] },
+  { name:'Smartwatches',       pull:3,  conv:0.20, dwell:[3, 5] },
+  { name:'Home Wi-Fi routers', pull:2,  conv:0.15, dwell:[3, 5] },
+  { name:'Wireless earbuds',   pull:2,  conv:0.22, dwell:[2, 4] },
+  { name:'Chargers & cables',  pull:3,  conv:0.28, dwell:[2, 4] },
+  { name:'Phone cases',        pull:3,  conv:0.25, dwell:[2, 4] },
+];
+const START_PLACEMENT = [1, 3, 5, 0, 2, 4, 6, 7];   // product on each display: the 2 best sellers sit side by side by the door
+let placement = START_PLACEMENT.slice();
+const dCenter = d => { const o = DISPLAYS[d].obj; return { x:o.x + o.w / 2, y:o.y + o.d / 2 }; };
+function displaySpot(d) {
+  const o = DISPLAYS[d].obj; let p;
+  if (o.kind === 'table') p = { x:rand(o.x + 0.2, o.x + o.w - 0.2), y: Math.random() < .5 ? o.y - 0.5 : o.y + o.d + 0.5 };
+  else if (o === RACKS[0]) p = { x:rand(o.x + 0.3, o.x + o.w - 0.3), y:o.y + o.d + 0.45 };
+  else p = { x:rand(o.x + 0.2, o.x + o.w - 0.2), y: Math.random() < .5 ? o.y - 0.45 : o.y + o.d + 0.45 };
+  return nearestFree(p.x, p.y);
+}
+function pickDisplay(p) {      // first stop: what they came for. Later stops: something close to where they are
+  const last = p.stops.length ? dCenter(p.stops[p.stops.length - 1]) : null;
+  const w = DISPLAYS.map((_, d) => {
+    if (p.stops.includes(d)) return 0;
+    const pr = PRODUCTS[placement[d]];
+    if (!last) return pr.pull;
+    const c = dCenter(d), dist = Math.hypot(c.x - last.x, c.y - last.y);
+    return pr.pull / (1 + dist * dist / 5);
+  });
+  let t = w.reduce((a, b) => a + b, 0), r = Math.random() * t;
+  for (let d = 0; d < w.length; d++) { r -= w[d]; if (r <= 0) return d; }
+  return 0;
+}
+// stats for one layout period ("before" or "after"), all counted from the simulated shoppers
+const newStat = () => ({ stops:new Array(DISPLAYS.length).fill(0), dwell:new Array(DISPLAYS.length).fill(0), sales:new Array(PRODUCTS.length).fill(0), seen:0, visitors:0, buyers:0, entries:0, buyersOut:0 });
+// conversion per store hour: 1 store hour = 45 s of demo time. v = shoppers who left, b = of those, how many bought. [before, after]
+const HOUR = 45; let hours = [];
+let IMPULSE = 0.2;   // chance a shopper stops at a display they walk past
+
+// ════════════ Footfall counter: a counting line just inside each outside door (line-crossing method) ════════════
+// inward = which way the position moves when someone walks IN (-1 = number goes down, +1 = goes up)
+const COUNT_LINES = [
+  { id:'front', name:'front door', axis:'y', at:13.6, from:2.4, to:4.6, inward:-1 },
+  { id:'exit',  name:'exit door',  axis:'x', at:0.6,  from:2.4, to:4.4, inward:+1 },
+];
+let ff_in = 0, ff_out = 0, ff_base = 0, ffEvents = [], ffFlash = {}, doorLog = [];
+let ffDoor = { front:{ in:0, out:0 }, exit:{ in:0, out:0 } };   // per-door counts, shown on each overhead door camera
+// one row per store hour: e = door entries, b2 = buyers who came in through a door and left, n0 / n1 = events before / after the layout move
+const hourRow = () => { const h = Math.floor(simT / HOUR); hours[h] = hours[h] || { v:[0, 0], b:[0, 0], e:0, b2:0, n0:0, n1:0 }; hours[h][period > 0 ? 'n1' : 'n0']++; return hours[h]; };
+
+// ════════════ Live feed: every data row is also broadcast to other tabs on the same site (e.g. the dashboard) ════════════
+// ?ch=<name> gives each one-page visit its own private channel, so two open visits never mix their data
+const FEED_CHANNEL = new URLSearchParams(location.search).get('ch') || 'smartflow-store-01';
+let bc = null;
+try { bc = new BroadcastChannel(FEED_CHANNEL); } catch (e) { bc = null; }
+const send = m => { if (bc) try { bc.postMessage(m); } catch (e) {} };
+
+// ════════════ Scenario event log (ground truth for alert timing) ════════════
+let eventLog = [], spill = false, spillCand = null, spillPeak = { q:0, n:0 };
+function logEvent(type, detail, t = simNow()) {
+  const qlen = people.filter(p => p.inQ).length, inEnt = people.filter(p => p.inQ && p.qArrived && p.y > 6).length;
+  const ev = { t, type, detail, qlen, inEnt };
+  eventLog.push(ev); if (eventLog.length > 5000) eventLog.shift();
+  send({ type:'scenario_event', event:{ event_time:tstamp(new Date(t)), event_type:type, detail, queue_length:qlen, queue_in_entrance:inEnt } });
+}
+function watchQueue(dt) {   // queue spill = people waiting for checkout are standing in the Entrance zone (past y = 6 m)
+  const n = people.filter(p => p.inQ && p.qArrived && p.y > 6).length, q = people.filter(p => p.inQ).length;
+  if (spill) { spillPeak.q = Math.max(spillPeak.q, q); spillPeak.n = Math.max(spillPeak.n, n); }
+  const want = n > 0;
+  if (want === spill) { spillCand = null; return; }
+  if (!spillCand) spillCand = { t:simNow(), held:0 };
+  spillCand.held += dt;
+  if (spillCand.held < 1.5) return;                   // must last 1.5 s so one person stepping over the line is ignored
+  spill = want;
+  if (spill) { spillPeak = { q, n }; logEvent('queue_spill_start', `Checkout line reached the Entrance: ${q} in line, ${n} standing in the Entrance`, spillCand.t); }
+  else logEvent('queue_spill_end', `Entrance clear of the line. Peak: ${spillPeak.q} in line, ${spillPeak.n} in the Entrance`, spillCand.t);
+  spillCand = null;
+}
+const ffInside = () => ff_base + ff_in - ff_out;      // people inside at start + entries - exits
+const hms = t => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
+function countCrossing(p) {
+  if (p.px === undefined) { p.px = p.x; p.py = p.y; return; }   // only count once we know last frame's position
+  for (const L of COUNT_LINES) {
+    const a = L.axis === 'y' ? p.py : p.px, b = L.axis === 'y' ? p.y : p.x, along = L.axis === 'y' ? p.x : p.y;
+    const crossed = (a > L.at && b <= L.at) || (a < L.at && b >= L.at);
+    if (!crossed || along < L.from || along > L.to) continue;
+    const entering = Math.sign(b - a) === L.inward;
+    ffDoor[L.id][entering ? 'in' : 'out']++;
+    if (entering) {
+      ff_in++; stat.entries++; p.viaDoor = true;          // door count = the denominator for conversion
+      const hr = hourRow(); hr.e++;
+    } else ff_out++;
+    const ev = { t:simNow(), vid:p.id, track:p.trackId || p.id, door:L.name, dir: entering ? 'in' : 'out' };
+    ffEvents.push(ev); if (ffEvents.length > 200) ffEvents.shift();
+    doorLog.push(ev); if (doorLog.length > 20000) doorLog.shift();
+    send({ type:'door_event', event:{ event_time:tstamp(new Date(ev.t)), visitor_id:ev.vid, door:ev.door, direction:ev.dir } });
+    ffFlash[L.id] = simT;
+  }
+  p.px = p.x; p.py = p.y;
+}
+function drawCountLines() {
+  for (const L of COUNT_LINES) {
+    const a = L.axis === 'y' ? iso(L.from, L.at, 0.03) : iso(L.at, L.from, 0.03), b = L.axis === 'y' ? iso(L.to, L.at, 0.03) : iso(L.at, L.to, 0.03);
+    const hot = simT - (ffFlash[L.id] ?? -9) < 0.6;            // flashes green when someone crosses
+    ctx.strokeStyle = hot ? '#16A34A' : '#2563EB'; ctx.lineWidth = hot ? 4 : 3; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    const m = { x:(a.x + b.x) / 2, y:(a.y + b.y) / 2 };
+    ctx.font = '800 8.5px Figtree, Arial, sans-serif'; const label = 'COUNT LINE', w = ctx.measureText(label).width + 10;
+    ctx.fillStyle = hot ? '#16A34A' : '#2563EB'; ctx.beginPath(); ctx.roundRect(m.x - w / 2, m.y + 5, w, 13, 3); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.fillText(label, m.x, m.y + 14.5); ctx.textAlign = 'left';
+  }
+}
+let period = 0, stat = newStat(), before = null;
+function startShopping(p) {
+  const d = pickDisplay(p); p.disp = d; p.stops.push(d); p.visits++; p.planned = (p.planned || 0) + 1;
+  goTo(p, displaySpot(d), 'browse');
+}
+function arriveAtDisplay(p) {
+  const pr = PRODUCTS[placement[p.disp]];
+  p.timer = rand(pr.dwell[0], pr.dwell[1]) * (scn === 1 && sit === 'queue' ? 0.5 : 1);   // rush hour: quicker browsing
+  if (p.period === period) { stat.stops[p.disp]++; stat.dwell[p.disp] += p.timer; }
+}
+function finishDisplay(p) {
+  const pi = placement[p.disp], pr = PRODUCTS[pi], b = PHASES[phaseIdx()].buy;
+  let room = LANE_MAX[0]; for (let l = 1; l < lanes; l++) room += LANE_MAX[l] + 1;
+  const full = people.filter(q => q.inQ).length >= room;   // every open line is full: shopper gives up
+  if (full) { p.bought = false; leaveFront(p); return; }
+  if (Math.random() < (b === null ? pr.conv : b)) {          // puts it in the basket
+    if (p.period === period) stat.sales[pi]++;
+    p.bought = true;
+    if (p.resume === undefined) { joinQueue(p); return; }
+  }
+  if (p.resume !== undefined) { const g = p.resume; p.resume = undefined; p.disp = g; goTo(p, displaySpot(g), 'browse'); return; }   // back to what they came for
+  if ((p.planned || 1) < 3 && Math.random() < 0.6) startShopping(p);   // impulse stops are extra, they don't use up planned stops
+  else if (p.bought) joinQueue(p);
+  else leaveFront(p);
+}
+
+// ════════════ Consultation desks: customers who need a plan or support wait in the waiting area until a desk is free ════════════
+// Everything here is visible to CAM-04: people standing in the waiting area, how long they have waited, and which desks are busy.
+// No tickets or queue app: first come, first served.
+const DESK_CHANCE = 0.09;   // 9% of walk-ins come for a desk (2 desks serve about 1 customer every 10 s)
+const SEATS = DESKS.map(d => ({ x:d.x + d.w / 2, y:d.y + d.d + 0.45 }));
+let deskQueue = [], deskBusy = [null, null], servedQ = 0, qWaits = [];
+function joinDeskWait(p) {
+  p.deskWait = { since: simNow(), status:'waiting', desk:null };
+  deskQueue.push(p);
+  goTo(p, waitSpot(), 'qwait');
+}
+const waitSpot = () => nearestFree(rand(13, 19), rand(3.8, 5.2));   // the waiting area in front of the desks
+function callTickets() {
+  for (let i = 0; i < SEATS.length; i++) {
+    if (deskBusy[i]) continue;
+    const next = deskQueue.find(p => p.deskWait.status === 'waiting' && !p.gone);
+    if (!next) return;
+    next.deskWait.status = 'called'; next.deskWait.desk = i; next.deskWait.called = simNow(); deskBusy[i] = next;
+    qWaits.push((next.deskWait.called - next.deskWait.since) / 1000); if (qWaits.length > 30) qWaits.shift();
+    goTo(next, SEATS[i], 'consult');
+  }
+}
+function leaveFront(p) { goTo(p, { x:3.5, y:13.4 }, 'out'); p.path.push({ x:3.5, y:14.9 }); }
+function leaveExit(p) { goTo(p, { x:0.4, y:3.4 }, 'out'); p.path.push({ x:-1.0, y:3.4 }); }
+function joinQueue(p) {
+  // join the shortest open line that still has room (lane 1 runs out into the Entrance, so it never fills up)
+  const n = LANE_X.map((_, l) => people.filter(q => q.inQ && q.lane === l).length);
+  let best = 0;
+  for (let l = 1; l < lanes; l++) if (n[l] < LANE_MAX[l] + 1 && n[l] < n[best]) best = l;
+  p.lane = best;
+  p.inQ = true; p.join = ++joinSeq; p.qArrived = false; p.path = []; p.state = 'queue';
+}
+function spawn(seed) {
+  const p = seed ? makePerson(0, 0) : makePerson(rand(3.0, 4.0), 14.9);
+  if (seed) { const d = pickDisplay(p), s = displaySpot(d); p.x = s.x; p.y = s.y; p.disp = d; p.stops.push(d); p.state = 'browse'; p.visits = 1; arriveAtDisplay(p); }
+  else { p.path = [{ x:p.x, y:13.3 }]; p.state = 'walk'; p.next = 'shop'; }
+  people.push(p);
+}
+function moveAlong(p, dt) {
+  let step = p.speed * dt;
+  while (step > 0 && p.path.length) {
+    const w = p.path[0], dx = w.x - p.x, dy = w.y - p.y, d = Math.hypot(dx, dy);
+    if (d <= step) { p.x = w.x; p.y = w.y; p.path.shift(); step -= d; }
+    else { p.x += dx / d * step; p.y += dy / d * step; step = 0; }
+  }
+  p.moving = p.path.length > 0;
+  return p.path.length === 0;
+}
+function moveStraight(p, tx, ty, dt) {
+  const dx = tx - p.x, dy = ty - p.y, d = Math.hypot(dx, dy), st = p.speed * dt * 0.8;
+  if (d <= st) { p.x = tx; p.y = ty; p.moving = false; return true; }
+  p.x += dx / d * st; p.y += dy / d * st; p.moving = true; return false;
+}
+
+function update(dt) {
+  simT += dt;
+  const ph = PHASES[phaseIdx()];
+  spawnT -= dt;
+  const crowdCap = sit === 'capacity' && scn > 0 ? 85 : 56;
+  if (spawnT <= 0 && people.length < crowdCap) {
+    if (entryPaused) { if (waitingOutside < 20) waitingOutside++; }   // door held: new shoppers wait outside instead of walking in
+    else { spawn(false); if (waitingOutside > 0) waitingOutside--; }
+    spawnT = (waitingOutside > 0 && !entryPaused ? 0.9 : ph.spawn) * rand(0.6, 1.4);   // after a pause, the waiting shoppers come in one by one
+  }
+  situationTick(dt);
+
+  runStaff(dt);   // Respond: staff sent from the dashboard (after Acknowledge) walk to where they are needed
+  for (let ln = 0; ln < LANES_TOTAL; ln++) {
+    const list = people.filter(p => p.inQ && p.lane === ln).sort((a, b) => a.join - b.join);
+    list.forEach((p, i) => {
+      const s = slotPos(ln, Math.min(i, LANE_MAX[ln]));
+      if (!p.qArrived) {
+        if (!p.path.length) p.path = findPath(p.x, p.y, s.x, s.y);
+        if (moveAlong(p, dt)) p.qArrived = true;
+      } else moveStraight(p, s.x, s.y, dt);
+    });
+    const open = ln < lanes, f = list[0];
+    if (open && !server[ln] && f && f.qArrived && Math.hypot(f.x - slotPos(ln, 0).x, f.y - slotPos(ln, 0).y) < 0.08) {
+      f.inQ = false; f.state = 'serve'; f.timer = 2.8; server[ln] = f;
+    }
+  }
+  callTickets();
+  watchQueue(dt);
+  for (const p of people) {
+    if (p.state === 'walk') {
+      if (moveAlong(p, dt)) {
+        if (p.next === 'shop') {
+          // some shoppers come for a plan or support: they go straight to the desk waiting area
+          const waiting = deskQueue.filter(q => q.deskWait.status === 'waiting').length;
+          if (Math.random() < DESK_CHANCE && waiting < 6) joinDeskWait(p); else startShopping(p);
+        }
+        else if (p.next === 'out') p.gone = true;
+        else {
+          p.state = p.next; const d = PHASES[phaseIdx()].dwell; p.timer = rand(d[0], d[1]);
+          if (p.state === 'qwait') p.timer = rand(6, 10);
+          if (p.state === 'consult') p.timer = rand(15, 24);
+          if (p.state === 'gather') p.timer = gatherHold;
+          if (p.state === 'browse') arriveAtDisplay(p);
+        }
+      }
+    } else if (p.state === 'qwait') {           // standing in the waiting area until a desk is free (shifts spot now and then)
+      p.moving = false; p.timer -= dt;
+      if (p.timer <= 0 && p.deskWait.status === 'waiting') goTo(p, waitSpot(), 'qwait');
+    } else if (p.state === 'consult') {         // sitting with sales staff
+      p.moving = false; p.timer -= dt;
+      if (p.timer <= 0) {
+        deskBusy[p.deskWait.desk] = null; p.deskWait.status = 'done'; servedQ++;
+        deskQueue = deskQueue.filter(q => q !== p);
+        if (Math.random() < 0.6) { p.bought = true; joinQueue(p); } else leaveFront(p);   // most go on to pay for the plan / phone
+      }
+    } else if (p.state === 'gather') {          // test switch: standing with the group in the walkway
+      p.moving = false; p.timer -= dt;
+      if (p.timer <= 0) { p.gather = false; if (people.every(q => !q.gather)) logEvent('group_dispersed', 'The group has moved on'); startShopping(p); }
+    } else if (p.state === 'browse') {
+      p.moving = false; p.timer -= dt;
+      if (p.timer <= 0) finishDisplay(p);
+    } else if (p.state === 'serve') {
+      if (moveStraight(p, LANE_X[p.lane], SERVE_Y, dt)) { p.timer -= dt; if (p.timer <= 0) { server[p.lane] = null; leaveExit(p); } }
+    }
+    p.alpha = Math.max(0, Math.min(1, p.x + 1, 14.9 - p.y));   // fade out through outside doors
+    countCrossing(p);
+    const zn = zoneAt(p.x, p.y), zid = zn ? zn.id : null;     // tracking: when did this ID enter its current zone?
+    if (zid !== p.zoneId) {
+      p.zoneId = zid; p.zoneSince = simNow();
+      const lastZ = p.zlog[p.zlog.length - 1];
+      if (lastZ && !lastZ.out) lastZ.out = simNow();
+      if (zid) p.zlog.push({ zone:zid, in:simNow() });
+    }
+    // heatmap: add the time this person spends on each floor square
+    if (p.alpha > 0.5) {
+      const hx = Math.floor(p.x / HC), hy = Math.floor(p.y / HC);
+      if (hx >= 0 && hy >= 0 && hx < HW && hy < HH) heat[hy * HW + hx] += dt;
+    }
+    // exposure: every display this shopper walks past (within 1.5 m) counts as "seen"
+    if (p.alpha > 0.5) for (let d = 0; d < DISPLAYS.length; d++) {
+      const o = DISPLAYS[d].obj, dx = Math.max(o.x - p.x, 0, p.x - o.x - o.w), dy = Math.max(o.y - p.y, 0, p.y - o.y - o.d);
+      if (dx * dx + dy * dy < 2.25 && !p.seen.has(d)) {
+        p.seen.add(d);
+        // walking past a display can catch the eye: 1 in 5 shoppers stop for a look (impulse stop)
+        const shopping = p.state === 'walk' && !p.inQ && !p.deskWait && (p.next === 'browse' || (p.next === 'out' && !p.bought));
+        if (shopping && scn === 0 && !p.stops.includes(d) && p.stops.length < 6 && Math.random() < IMPULSE) {
+          if (p.next === 'browse') p.resume = p.disp;   // they still go to what they came for afterwards
+          p.disp = d; p.stops.push(d); goTo(p, displaySpot(d), 'browse');
+        }
+      }
+    }
+    // journey trail + distance walked
+    p.trailT -= dt;
+    if (p.trailT <= 0) {
+      const lt = p.trail[p.trail.length - 1];
+      if (lt) p.dist += Math.hypot(p.x - lt.x, p.y - lt.y);
+      if (!lt || Math.hypot(p.x - lt.x, p.y - lt.y) > 0.05) p.trail.push({ x:p.x, y:p.y });
+      if (p.trail.length > 600) p.trail.shift();
+      p.trailT = 0.25;
+    }
+  }
+  for (const p of people) if (p.gone && p.period === period) { stat.visitors++; stat.seen += p.seen.size; if (p.bought) stat.buyers++; }
+  for (const p of people) if (p.gone) {
+    const hr = hourRow(), k = Math.min(p.period, 1);
+    hr.v[k]++; if (p.bought) hr.b[k]++;
+    if (p.bought && p.viaDoor) { hr.b2++; stat.buyersOut++; }   // conversion = buyers ÷ door count (people seeded inside at the start are left out)
+  }
+  for (const p of people) if (p.gone) { p.leftAt = simNow(); stays.push((p.leftAt - p.enterT) / 1000); if (stays.length > 40) stays.shift(); const lz = p.zlog[p.zlog.length - 1]; if (lz && !lz.out) lz.out = p.leftAt; }
+  people = people.filter(p => !p.gone);
+}
+
+// ════════════ Camera capture → raw data rows ════════════
+// Each camera grabs 5 frames per second. For every person in its zone it writes one row.
+const FPS = 5, MAX_ROWS = 60000;
+const camFrame = Object.fromEntries(ZONES.map(z => [z.cam, 0]));
+let rawRows = [], captureT = 0, framesTotal = 0, latency = 11;
+const CSV_HEAD = 'timestamp,camera_id,frame_id,video_source,visitor_id,pos_x_m,pos_y_m,zone_id,zone_entry_time,seconds_in_zone,detection_confidence';
+const pad = (n, l = 2) => String(n).padStart(l, '0');
+function tstamp(d) { return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`; }
+// Camera errors, like a real detector: the raw rows are NOT perfect. The ground-truth file keeps the true answer.
+const NOISE = {
+  jitter_m: 0.15,        // typical position error (standard deviation), metres
+  miss: 0.05,            // chance a person is not detected in a frame
+  idSwitch: 0.0008,      // chance per frame that the tracker loses a person and gives them a new ID
+  falsePos: 0.008,       // chance per camera frame of a false detection (a shadow, a poster, a reflection)
+};
+let trackSeq = 5000, ghostSeq = 8000, truthRows = [];
+const gauss = () => { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+const clampTo = (v, a, b) => Math.max(a, Math.min(b, v));
+function capture(dt) {
+  captureT -= dt;
+  if (captureT > 0) return;
+  captureT += 1 / FPS;
+  const ts = tstamp(new Date(simNow())), batch = [];
+  latency = Math.round(9 + Math.random() * 6);
+  const alive = [];
+  for (const z of ZONES) {
+    const off = !!camOff[z.cam];
+    if (!off) { ++camFrame[z.cam]; framesTotal++; alive.push(z.cam); }
+    const f = camFrame[z.cam];
+    const src = `rtsp://umstore-01/${z.cam.toLowerCase()}`;
+    for (const p of people) {
+      if (p.alpha < 0.5 || zoneAt(p.x, p.y) !== z) continue;
+      if (off) { truthRows.push({ ts, cam:z.cam, frame:f, vid:p.id, track:p.trackId || p.id, x:p.x.toFixed(2), y:p.y.toFixed(2), zone:z.id, detected:0, state:p.state, inQ:p.inQ ? 1 : 0, lane:p.inQ ? p.lane + 1 : '' }); continue; }
+      if (!p.trackId) { p.trackId = p.id; p.trackSince = simNow(); }
+      if (Math.random() < NOISE.idSwitch) { p.trackId = 'V-' + String(++trackSeq).padStart(4, '0'); p.trackSince = simNow(); }   // tracker lost them: new ID
+      const seen = Math.random() >= NOISE.miss;
+      truthRows.push({ ts, cam:z.cam, frame:f, vid:p.id, track:p.trackId, x:p.x.toFixed(2), y:p.y.toFixed(2), zone:z.id, detected:seen ? 1 : 0, state:p.state, inQ:p.inQ ? 1 : 0, lane:p.inQ ? p.lane + 1 : '' });
+      if (!seen) continue;
+      const since = Math.max(p.zoneSince, p.trackSince);   // a new ID starts its own zone timer, as a real tracker would
+      const r = { ts, cam:z.cam, frame:f, src, vid:p.trackId,
+        x:clampTo(p.x + gauss() * NOISE.jitter_m, z.x, z.x + z.w - 0.01).toFixed(2), y:clampTo(p.y + gauss() * NOISE.jitter_m, z.y, z.y + z.d - 0.01).toFixed(2),
+        zone:z.id, entry:tstamp(new Date(since)), secs:Math.floor((simNow() - since) / 1000), conf:(0.80 + Math.random() * 0.19).toFixed(2) };
+      rawRows.push(r); batch.push(r);
+    }
+    if (!off && Math.random() < NOISE.falsePos) {           // a false detection: low confidence, lasts one frame
+      const r = { ts, cam:z.cam, frame:f, src, vid:'V-' + String(++ghostSeq).padStart(4, '0'), x:rand(z.x, z.x + z.w).toFixed(2), y:rand(z.y, z.y + z.d).toFixed(2),
+        zone:z.id, entry:ts, secs:0, conf:(0.40 + Math.random() * 0.20).toFixed(2) };
+      rawRows.push(r); batch.push(r);
+      if (ghostSeq >= 9999) ghostSeq = 8000;
+    }
+  }
+  if (rawRows.length > MAX_ROWS) rawRows.splice(0, rawRows.length - MAX_ROWS);
+  if (truthRows.length > MAX_ROWS) truthRows.splice(0, truthRows.length - MAX_ROWS);
+  // sent every frame, even with nobody in view: "cameras" is the heartbeat of every camera that is working
+  send({ type:'detections', timestamp:ts, cameras:alive, rows:batch.map(r => ({ timestamp:r.ts, camera_id:r.cam, frame_id:r.frame, visitor_id:r.vid, pos_x_m:+r.x, pos_y_m:+r.y, zone_id:r.zone, zone_entry_time:r.entry, seconds_in_zone:r.secs, detection_confidence:+r.conf })) });
+}
+// ════════════ Downloads (CSV) ════════════
+const csvCell = v => { const t = String(v ?? ''); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+function saveCSV(name, head, rows) {
+  const blob = new Blob([[head, ...rows.map(r => r.map(csvCell).join(','))].join('\n')], { type:'text/csv' });
+  const a = document.createElement('a'), d = new Date();
+  a.href = URL.createObjectURL(blob);
+  a.download = `smartflow_${name}_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.csv`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+const DOWNLOADS = {
+  camera: () => saveCSV('mock_camera_data', CSV_HEAD, rawRows.map(r => [r.ts, r.cam, r.frame, r.src, r.vid, r.x, r.y, r.zone, r.entry, r.secs, r.conf])),
+  truth:  () => saveCSV('ground_truth', 'timestamp,camera_id,frame_id,true_visitor_id,track_id,true_x_m,true_y_m,zone_id,detected,state,in_queue,queue_lane',
+            truthRows.map(r => [r.ts, r.cam, r.frame, r.vid, r.track, r.x, r.y, r.zone, r.detected, r.state, r.inQ, r.lane])),
+  door:   () => saveCSV('door_events', 'event_time,visitor_id,track_id,door,direction', doorLog.map(e => [tstamp(new Date(e.t)), e.vid, e.track, e.door, e.dir])),
+  events: () => saveCSV('scenario_events', 'event_time,event_type,detail,queue_length,queue_in_entrance', eventLog.map(e => [tstamp(new Date(e.t)), e.type, e.detail, e.qlen, e.inEnt])),
+};
+function downloadCSV() { DOWNLOADS.camera(); }
+
+// ════════════ Drawing: 3D store ════════════
+function shade(hex, amt) {
+  const n = parseInt(hex.slice(1), 16), c = v => Math.max(0, Math.min(255, v + amt));
+  return '#' + ((c(n >> 16) << 16) | (c((n >> 8) & 255) << 8) | c(n & 255)).toString(16).padStart(6, '0');
+}
+function poly(pts) { ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y); ctx.closePath(); }
+function box(x, y, z, w, d, h, color, edge) {
+  const top = [iso(x, y, z + h), iso(x + w, y, z + h), iso(x + w, y + d, z + h), iso(x, y + d, z + h)];
+  const right = [iso(x + w, y, z + h), iso(x + w, y + d, z + h), iso(x + w, y + d, z), iso(x + w, y, z)];
+  const left = [iso(x, y + d, z + h), iso(x + w, y + d, z + h), iso(x + w, y + d, z), iso(x, y + d, z)];
+  ctx.fillStyle = shade(color, 18); poly(top); ctx.fill();
+  ctx.fillStyle = shade(color, -14); poly(right); ctx.fill();
+  ctx.fillStyle = shade(color, -36); poly(left); ctx.fill();
+  if (edge) { ctx.strokeStyle = edge; ctx.lineWidth = 0.7; poly(top); ctx.stroke(); poly(right); ctx.stroke(); poly(left); ctx.stroke(); }
+}
+function chunks(o, fn) {   // split long objects so people sort correctly in front/behind
+  const along = o.w >= o.d ? 'x' : 'y', len = along === 'x' ? o.w : o.d, n = Math.max(1, Math.round(len / 0.5)), L = len / n, out = [];
+  for (let i = 0; i < n; i++) {
+    const c = along === 'x' ? { x:o.x + i * L, y:o.y, w:L, d:o.d } : { x:o.x, y:o.y + i * L, w:o.w, d:L };
+    out.push({ k: c.x + c.w / 2 + c.y + c.d / 2, f: () => fn(c, i, n) });
+  }
+  return out;
+}
+function drawPerson(p, now) {
+  ctx.globalAlpha = p.alpha;
+  const s = p.s, bw = 0.34 * s, bh = 0.9 * s, bob = p.moving ? Math.abs(Math.sin(now * 10 + p.ph)) * 0.05 : 0;
+  const sh = iso(p.x, p.y);
+  ctx.fillStyle = 'rgba(15,23,42,0.18)'; ctx.beginPath(); ctx.ellipse(sh.x, sh.y, 9 * s, 4.5 * s, 0, 0, 7); ctx.fill();
+  box(p.x - bw / 2, p.y - bw / 2, bob, bw, bw, bh, p.shirt, 'rgba(30,41,59,0.35)');
+  const hr = 0.24 * s;
+  box(p.x - hr / 2, p.y - hr / 2, bh + bob, hr, hr, hr * 1.1, p.skin, 'rgba(30,41,59,0.3)');
+  box(p.x - hr / 2 - 0.01, p.y - hr / 2 - 0.01, bh + hr * 1.1 + bob, hr + 0.02, hr + 0.02, 0.05, p.hair);
+  ctx.globalAlpha = 1;
+}
+// Green tracking box + time since the visitor entered the store (counts until they leave)
+// Heatmap: colour each floor square by how long visitors have spent there (blue = little, red = a lot)
+const HC = 0.5, HW = WX / HC, HH = WY / HC;
+const heat = new Float32Array(HW * HH);
+let heatOn = false, sel = null;
+// Soft heatmap: blur each floor square into a glowing blob, then colour it blue → red.
+// Worked out at 1/4 size (16x fewer pixels) and smoothly enlarged when drawn: a soft glow needs no fine detail.
+const HS = 4, HVW = VW / HS, HVH = VH / HS;
+const heatCv = document.createElement('canvas'); heatCv.width = HVW; heatCv.height = HVH;
+const hctx = heatCv.getContext('2d');
+const blurCv = document.createElement('canvas'); blurCv.width = HVW; blurCv.height = HVH;
+const bctx = blurCv.getContext('2d', { willReadFrequently: true });
+const heatImg = document.createElement('canvas'); heatImg.width = HVW; heatImg.height = HVH;
+const ictx = heatImg.getContext('2d');
+function hsl2rgb(h, s, l) {
+  const f = n => { const k = (n + h / 30) % 12, a = s * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); };
+  return [f(0), f(8), f(4)];
+}
+const PAL = Array.from({ length:256 }, (_, i) => hsl2rgb(240 - 240 * (i / 255), 0.95, 0.5));
+let peak = null;
+function refreshHeat() {
+  let max = 1; for (const v of heat) if (v > max) max = v;
+  hctx.clearRect(0, 0, HVW, HVH);
+  for (let hy = 0; hy < HH; hy++) for (let hx = 0; hx < HW; hx++) {   // one soft dot per floor square, brighter = more time
+    const v = heat[hy * HW + hx]; if (v < 0.05) continue;
+    const t = Math.sqrt(v / max), c = iso((hx + .5) * HC, (hy + .5) * HC);
+    hctx.fillStyle = `rgba(255,255,255,${Math.max(0.06, t).toFixed(3)})`;
+    hctx.beginPath(); hctx.ellipse(c.x / HS, c.y / HS, 13 / HS, 7 / HS, 0, 0, 7); hctx.fill();
+  }
+  bctx.clearRect(0, 0, HVW, HVH);
+  bctx.filter = `blur(${9 / HS}px)`; bctx.drawImage(heatCv, 0, 0); bctx.filter = 'none';   // blur → smooth glow
+  const img = bctx.getImageData(0, 0, HVW, HVH), d = img.data;
+  let top = 1; for (let i = 3; i < d.length; i += 4) if (d[i] > top) top = d[i];
+  for (let i = 0; i < d.length; i += 4) {
+    const v = Math.round(255 * Math.pow(d[i + 3] / top, 0.6)); if (v < 30) { d[i + 3] = 0; continue; }
+    const p = PAL[v]; d[i] = p[0]; d[i + 1] = p[1]; d[i + 2] = p[2]; d[i + 3] = Math.min(180, 20 + v * 0.75);
+  }
+  ictx.putImageData(img, 0, 0);
+  // Peak Zone: the 2 m × 2 m floor area where visitors spent the most time
+  const N = 4; let best = null, bestSum = 0;
+  const sumAt = (x0, y0) => { let s = 0; for (let y = y0; y < y0 + N; y++) for (let x = x0; x < x0 + N; x++) s += heat[y * HW + x]; return s; };
+  for (let y0 = 0; y0 <= HH - N; y0++) for (let x0 = 0; x0 <= HW - N; x0++) { const s = sumAt(x0, y0); if (s > bestSum) { bestSum = s; best = { x0, y0 }; } }
+  if (best && bestSum > 4) {
+    const cur = peak ? sumAt(peak.x0, peak.y0) : 0;
+    if (!peak || bestSum > cur * 1.15) peak = best;
+  }
+}
+function drawHeat() {
+  ctx.save();
+  poly([iso(0, 0), iso(WX, 0), iso(WX, WY), iso(0, WY)]); ctx.clip();
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(heatImg, 0, 0, VW, VH);
+  ctx.restore();
+}
+function drawPeak() {
+  if (!peak) return;
+  const x = peak.x0 * HC, y = peak.y0 * HC, s = 4 * HC;
+  const pts = [iso(x, y), iso(x + s, y), iso(x + s, y + s), iso(x, y + s)];
+  poly(pts); ctx.fillStyle = 'rgba(239,68,68,0.14)'; ctx.fill();
+  ctx.setLineDash([5, 4]); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.setLineDash([]);
+  const t = iso(x, y, 0.15);
+  ctx.font = '800 10px system-ui'; const w = ctx.measureText('Peak Zone').width + 12;
+  ctx.fillStyle = '#dc2626'; ctx.fillRect(t.x - w / 2, t.y - 20, w, 15);
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.strokeRect(t.x - w / 2, t.y - 20, w, 15);
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.fillText('Peak Zone', t.x, t.y - 9); ctx.textAlign = 'left';
+}
+// Main walking routes (white animated arrows), like a store analytics view
+const FLOWS = [
+  { pts:[[3.5,14.4],[3.5,11],[5,10],[7,10],[10,9.7],[14,9.7],[17.6,9.7]], label:'Visitor Flow' },
+  { pts:[[13.5,10.3],[9,10.3],[6.5,10.2],[4,9.2],[1.8,7.6],[1.8,5.4],[1.8,3.3]], label:'To Checkout' },
+  { pts:[[1.8,2.3],[0.9,3.4],[-0.5,3.4]], label:'Exit' },
+  { pts:[[11,9.7],[11,7.2],[9.2,6.6],[9.2,4.4]], label:null },
+  { pts:[[15,9.7],[15,7.2],[16,6.6],[16,4.4]], label:null },
+];
+function drawFlows(now) {
+  for (const f of FLOWS) {
+    const s = f.pts.map(([x, y]) => iso(x, y, 0.03));
+    const path = () => {
+      ctx.beginPath(); ctx.moveTo(s[0].x, s[0].y);
+      for (let i = 1; i < s.length - 1; i++) { const mx = (s[i].x + s[i + 1].x) / 2, my = (s[i].y + s[i + 1].y) / 2; ctx.quadraticCurveTo(s[i].x, s[i].y, mx, my); }
+      ctx.lineTo(s[s.length - 1].x, s[s.length - 1].y);
+    };
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    path(); ctx.strokeStyle = 'rgba(15,23,42,0.25)'; ctx.lineWidth = 5; ctx.stroke();
+    path(); ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = 2.2;
+    ctx.setLineDash([10, 7]); ctx.lineDashOffset = -now * 28; ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
+    const a = s[s.length - 2], b = s[s.length - 1], ang = Math.atan2(b.y - a.y, b.x - a.x);   // arrow head
+    ctx.fillStyle = '#fff'; ctx.beginPath();
+    ctx.moveTo(b.x + Math.cos(ang) * 4, b.y + Math.sin(ang) * 4);
+    ctx.lineTo(b.x + Math.cos(ang + 2.5) * 9, b.y + Math.sin(ang + 2.5) * 9);
+    ctx.lineTo(b.x + Math.cos(ang - 2.5) * 9, b.y + Math.sin(ang - 2.5) * 9); ctx.closePath(); ctx.fill();
+    if (f.label) {
+      const m = s[Math.floor(s.length / 2)];
+      ctx.font = '700 9.5px system-ui'; const w = ctx.measureText(f.label).width + 12;
+      ctx.fillStyle = 'rgba(15,23,42,0.85)'; ctx.fillRect(m.x - w / 2, m.y - 8, w, 15);
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.strokeRect(m.x - w / 2, m.y - 8, w, 15);
+      ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.fillText(f.label, m.x, m.y + 3); ctx.textAlign = 'left';
+    }
+  }
+}
+function drawTrack(p) {
+  if (p.alpha < 0.05) return;
+  ctx.globalAlpha = p.alpha;
+  const top = iso(p.x, p.y, 1.32 * p.s), bot = iso(p.x, p.y, 0);
+  const w = 24 * p.s, x0 = top.x - w / 2, y0 = top.y - 3, h = bot.y - top.y + 8, k = 5;
+  const isSel = p === sel, col = isSel ? '#06b6d4' : '#22c55e';
+  ctx.strokeStyle = col; ctx.lineWidth = isSel ? 1.8 : 1;
+  ctx.strokeRect(x0, y0, w, h);
+  ctx.lineWidth = 2.2; ctx.beginPath();                       // corner brackets
+  for (const [cx, cy, dx, dy] of [[x0, y0, 1, 1], [x0 + w, y0, -1, 1], [x0, y0 + h, 1, -1], [x0 + w, y0 + h, -1, -1]]) {
+    ctx.moveTo(cx + dx * k, cy); ctx.lineTo(cx, cy); ctx.lineTo(cx, cy + dy * k);
+  }
+  ctx.stroke();
+  const cen = iso(p.x, p.y, 0.66 * p.s);                      // red centre dot: the point the counting line checks
+  ctx.fillStyle = '#EF4444'; ctx.beginPath(); ctx.arc(cen.x, cen.y, 2.2, 0, 7); ctx.fill();
+  const tk = '';
+  const label = (isSel ? `${p.id} ${clock2(secsInStore(p))}` : `Customer ${clock2(secsInStore(p))}`) + tk;
+  ctx.font = '700 8.5px ui-monospace,Consolas,monospace';
+  const tw = ctx.measureText(label).width + 6;
+  ctx.fillStyle = isSel ? '#0891b2' : tk ? '#7c3aed' : '#16a34a'; ctx.fillRect(x0, y0 - 11, tw, 11);
+  ctx.fillStyle = '#f0fdf4'; ctx.fillText(label, x0 + 3, y0 - 2.5);
+  ctx.globalAlpha = 1;
+}
+const worker = (x, y) => ({ x, y, s:1, shirt:'#0d9488', skin:'#e0ac69', hair:'#1a1a1a', alpha:1, moving:false });
+// desk staff and one cashier per counter; a cashier only stands at a counter while it is open
+const CASHIERS = LANE_X.map(x => worker(x, 0.45));
+const WORKERS = [worker(14.1, 0.5), worker(17.5, 0.5), CASHIERS[0]];
+// extra staff for the Respond situations: one holds the front door, one walks over to a group blocking the aisle
+const DOOR_STAFF = worker(2.3, 13.2);     // Spot: the operator's Pause entry puts someone on the door straight away
+// Respond: staff walk from the back of the store (stock room door) to where they are needed, in every camera view
+const STAFF_START = { x: 9.2, y: 4.8 };
+let runners = [];                          // staff on the move: { w, kind, arrived, onArrive }
+const DOOR_POST = { x: 2.2, y: 13.1 };     // where the door staff stand to control entry
+let doorControl = false;                   // door staff in place: they hold new shoppers whenever the store is full
+const staffNow = () => [...WORKERS, ...CASHIERS.slice(1, lanes), ...(entryPaused && !doorControl ? [DOOR_STAFF] : []), ...runners.map(r => r.w)];
+const PROD = ['#ef4444','#f59e0b','#22c55e','#3b82f6','#a855f7','#ec4899'];
+
+function drawScene(counts, now) {
+  ctx.clearRect(0, 0, VW, VH);
+  box(0, 0, -0.4, WX, WY, 0.4, '#9ca3af');
+  for (const z of ZONES) {
+    poly([iso(z.x, z.y), iso(z.x + z.w, z.y), iso(z.x + z.w, z.y + z.d), iso(z.x, z.y + z.d)]);
+    ctx.fillStyle = '#e5e7eb'; ctx.fill(); ctx.fillStyle = z.color + '22'; ctx.fill();
+  }
+  ctx.strokeStyle = 'rgba(100,116,139,0.18)'; ctx.lineWidth = 0.6;
+  for (let i = 0; i <= WX; i++) { const a = iso(i, 0), b = iso(i, WY); ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
+  for (let j = 0; j <= WY; j++) { const a = iso(0, j), b = iso(WX, j); ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
+  for (const d of DOORS) { const c = iso(d.x, d.y); ctx.fillStyle = 'rgba(34,197,94,0.35)'; ctx.beginPath(); ctx.ellipse(c.x, c.y, 16, 8, 0, 0, 7); ctx.fill(); }
+  if (heatOn) { drawHeat(); if (mode === 'live') drawFlows(now); }
+  drawCountLines();
+  drawDoorCamFloor();
+
+  // camera view cones (what each camera sees)
+  for (const z of ZONES) {
+    const c = iso(z.x + 0.35, z.y + 0.35, 2.3);
+    poly([c, iso(z.x + z.w, z.y), iso(z.x + z.w, z.y + z.d), iso(z.x, z.y + z.d)]);
+    ctx.fillStyle = z.color + '10'; ctx.fill();
+  }
+
+  const BH = 2.6;
+  poly([iso(0, 0, 0), iso(WX, 0, 0), iso(WX, 0, BH), iso(0, 0, BH)]); ctx.fillStyle = '#cbd5e1'; ctx.fill();
+  for (let i = 0; i < 9; i++) {
+    const x0 = 6.6 + i * 1.45, x1 = x0 + 1.05;
+    poly([iso(x0, 0, 1.0), iso(x1, 0, 1.0), iso(x1, 0, 2.2), iso(x0, 0, 2.2)]); ctx.fillStyle = '#93c5fd88'; ctx.fill();
+    ctx.strokeStyle = '#64748b'; ctx.lineWidth = 0.8; ctx.stroke();
+  }
+  poly([iso(0, 0, 0), iso(0, WY, 0), iso(0, WY, BH), iso(0, 0, BH)]); ctx.fillStyle = '#b8c2cf'; ctx.fill();
+  poly([iso(0, EXIT_DOOR.y0, 0), iso(0, EXIT_DOOR.y1, 0), iso(0, EXIT_DOOR.y1, 1.7), iso(0, EXIT_DOOR.y0, 1.7)]); ctx.fillStyle = '#334155'; ctx.fill();
+  const es = iso(0, (EXIT_DOOR.y0 + EXIT_DOOR.y1) / 2, 2.05);
+  ctx.fillStyle = '#16a34a'; ctx.beginPath(); ctx.roundRect(es.x - 20, es.y - 9, 40, 15, 3); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.font = '800 10px system-ui'; ctx.textAlign = 'center'; ctx.fillText('EXIT', es.x, es.y + 2.5); ctx.textAlign = 'left';
+
+  const items = [];
+  for (const w of WALLS) items.push(...chunks(w, c => box(c.x, c.y, 0, c.w, c.d, WALL_H, '#a1a1aa')));
+  for (const c of [{ x:0, y:WY - 0.15, w:FRONT_DOOR.x0, d:0.15 }, { x:FRONT_DOOR.x1, y:WY - 0.15, w:WX - FRONT_DOOR.x1, d:0.15 }, { x:WX - 0.15, y:0, w:0.15, d:WY }])
+    items.push(...chunks(c, k => box(k.x, k.y, 0, k.w, k.d, 0.35, '#a1a1aa')));
+  for (const f of FURN) items.push(...chunks(f, (c, i, n) => {
+    if (f.kind === 'counter') {
+      box(c.x, c.y, 0, c.w, c.d, f.h, f.lane < lanes ? '#10b981' : '#94a3b8');
+      if (i === n - 1) box(c.x + c.w - 0.35, c.y + 0.3, f.h, 0.25, 0.3, 0.35, '#0ea5e9');
+    } else if (f.kind === 'table') {
+      box(c.x, c.y, 0, c.w, c.d, f.h, f.color);
+      box(c.x + c.w / 2 - 0.1, c.y + 0.35, f.h, 0.2, 0.4, 0.04, '#111827');
+    } else if (f.kind === 'rack') {
+      box(c.x, c.y, 0, c.w, c.d, f.h, f.color);
+      box(c.x + 0.08, c.y + 0.1, f.h, c.w - 0.16, c.d - 0.2, 0.22, PROD[i % PROD.length]);
+    } else {
+      box(c.x, c.y, 0, c.w, c.d, f.h, f.color);
+      if (i === 1) box(c.x + 0.05, c.y + 0.15, f.h, 0.3, 0.08, 0.32, '#1f2937');
+    }
+  }));
+  for (const p of [...people, ...staffNow()]) items.push({ k: p.x + p.y, f: () => drawPerson(p, now) });
+  items.sort((a, b) => a.k - b.k);
+  for (const it of items) it.f();
+  if (sel && sel.trail.length > 1) {           // selected customer's journey
+    ctx.strokeStyle = '#06b6d4'; ctx.lineWidth = 2.2; ctx.setLineDash([5, 4]);
+    ctx.beginPath(); sel.trail.forEach((t, i) => { const s = iso(t.x, t.y, 0.02); i ? ctx.lineTo(s.x, s.y) : ctx.moveTo(s.x, s.y); });
+    ctx.stroke(); ctx.setLineDash([]);
+    const s0 = iso(sel.trail[0].x, sel.trail[0].y);
+    ctx.fillStyle = '#06b6d4'; ctx.beginPath(); ctx.arc(s0.x, s0.y, 3.5, 0, 7); ctx.fill();
+  }
+  if (heatOn) drawPeak();
+  for (const p of people) drawTrack(p);       // AI tracking overlay on top, like a real camera feed
+  // staff: grey STAFF tag over every staff member; staff sent to help get a teal tag saying who they are, so they are easy to follow
+  const RUN_LABEL = { cashier: 'CASHIER', door: 'DOOR STAFF', guide: 'FLOOR STAFF' };
+  ctx.font = '800 8px system-ui'; ctx.textAlign = 'center';
+  for (const w of staffNow()) {
+    const r = runners.find(q => q.w === w), label = r ? RUN_LABEL[r.kind] : 'STAFF', t = iso(w.x, w.y, 1.45), tw = ctx.measureText(label).width + 8;
+    ctx.fillStyle = r ? '#0F766E' : 'rgba(71,85,105,0.85)'; ctx.beginPath(); ctx.roundRect(t.x - tw / 2, t.y - 10, tw, 11, 3); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.fillText(label, t.x, t.y - 2);
+  }
+  ctx.textAlign = 'left';
+  if (mode === 'analysis') drawTags(now);
+
+  COUNTERS.forEach(c => {         // counters sit close together: short tags, and each next one lands lower-right, so they don't overlap
+    const open = c.lane < lanes, t = iso(c.x + c.w / 2, c.y + c.d / 2, 1.7);
+    const label = `L${c.lane + 1} ${open ? 'OPEN' : 'SHUT'}`;
+    ctx.font = '800 8.5px system-ui'; const w = ctx.measureText(label).width + 8;
+    ctx.fillStyle = open ? '#059669' : '#64748b'; ctx.beginPath(); ctx.roundRect(t.x - w / 2, t.y - 8, w, 13, 3); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
+    ctx.fillText(label, t.x, t.y + 1.5); ctx.textAlign = 'left';
+  });
+  const ent = iso((FRONT_DOOR.x0 + FRONT_DOOR.x1) / 2, WY + 0.6);
+  ctx.fillStyle = '#16a34a'; ctx.font = '800 11px system-ui'; ctx.textAlign = 'center'; ctx.fillText('ENTRY', ent.x, ent.y + 10); ctx.textAlign = 'left';
+  if (entryPaused || doorControl) {   // overcrowding: door staff control entry; when full the door is held and new shoppers wait outside
+    const label = entryPaused ? `ENTRY PAUSED · ${waitingOutside} waiting outside` : 'ENTRY CONTROL · staff counting people in';
+    ctx.font = '800 10.5px system-ui'; const w = ctx.measureText(label).width + 14;
+    ctx.fillStyle = entryPaused ? '#B91C1C' : '#15803D'; ctx.beginPath(); ctx.roundRect(ent.x - w / 2, ent.y + 16, w, 17, 4); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.fillText(label, ent.x, ent.y + 28.5); ctx.textAlign = 'left';
+  }
+
+  // cameras + zone callouts (zone colour only, no busy/quiet judgement here)
+  const blink = Math.floor(now * 2) % 2 === 0;
+  const LABEL_AT = { entrance:[3, 10.5], device:[13, 9.6], access:[9, 4.6], consult:[16, 3.6], checkout:[3.2, 5.2] };
+  for (const z of ZONES) {
+    const cp = iso(z.x + 0.35, z.y + 0.35, 2.3);
+    ctx.fillStyle = '#1f2937'; ctx.beginPath(); ctx.roundRect(cp.x - 8, cp.y - 5, 16, 10, 2); ctx.fill();
+    ctx.fillStyle = z.color; ctx.beginPath(); ctx.arc(cp.x + 3, cp.y, 2.8, 0, 7); ctx.fill();
+    if (blink) { ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(cp.x - 4.5, cp.y - 2, 1.4, 0, 7); ctx.fill(); }
+    if (mode === 'analysis') continue;   // analysis labels products instead of camera zones
+    const [lx, ly] = LABEL_AT[z.id], f = iso(lx, ly), t = iso(lx, ly, 2.9), col = shade(z.color, -60);
+    ctx.strokeStyle = z.color; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(f.x, f.y); ctx.lineTo(t.x, t.y); ctx.stroke();
+    ctx.fillStyle = z.color; ctx.beginPath(); ctx.arc(f.x, f.y, 2.6, 0, 7); ctx.fill();
+    const label = camOff[z.cam] ? `${z.cam} · ${z.name.toUpperCase()} · NO SIGNAL` : `${z.cam} · ${z.name.toUpperCase()} · ${counts[z.id]} in view`;
+    ctx.font = '800 10.5px ui-monospace,Consolas,monospace';
+    const w = ctx.measureText(label).width + 14;
+    ctx.fillStyle = '#ffffffee'; ctx.beginPath(); ctx.roundRect(t.x - w / 2, t.y - 16, w, 17, 4); ctx.fill();
+    ctx.strokeStyle = z.color; ctx.lineWidth = 1.4; ctx.stroke();
+    ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.fillText(label, t.x, t.y - 4); ctx.textAlign = 'left';
+  }
+  drawDoorCamIcons(blink);
+}
+
+// Product tags above each display. While moving, the two swapped tags slide to their new display.
+let moveAnim = null;   // { from, to, t }  t goes 0 → 1
+function tagText(d) {
+  const pi = placement[d], nm = PRODUCTS[pi].name;
+  if (step === 1) { const n = stat.stops[d]; return `${nm} · ${n ? Math.round(stat.dwell[d] / n) + 's avg' : '-'}`; }
+  if (step === 2) return `${nm} · ${stat.sales[pi]} sold`;
+  if (step === 0 || step === 4) return `${nm} · ${stat.stops[d]} stops`;
+  return nm;
+}
+function drawTags(now) {
+  const ease = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  const order = DISPLAYS.map((_, d) => d).sort((a, b) => (dCenter(a).x + dCenter(a).y) - (dCenter(b).x + dCenter(b).y));
+  if (moveAnim) {               // dashed arrows: each best seller from its busy spot to the quiet corner
+    for (const m of moveAnim.plan.moves.filter(m => m.main)) {
+      const a = iso(dCenter(m.from).x, dCenter(m.from).y, 1.1), b = iso(dCenter(m.to).x, dCenter(m.to).y, 1.1);
+      ctx.strokeStyle = '#1F1F1F'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.quadraticCurveTo((a.x + b.x) / 2, Math.min(a.y, b.y) - 50, b.x, b.y); ctx.stroke(); ctx.setLineDash([]);
+    }
+  }
+  for (const d of order) {
+    let c = dCenter(d);
+    if (moveAnim) {             // every product that changes display slides to its new spot
+      const nd = moveAnim.plan.newPl.indexOf(placement[d]);
+      if (nd !== d) { const o = dCenter(nd), k = ease(moveAnim.t); c = { x: c.x + (o.x - c.x) * k, y: c.y + (o.y - c.y) * k }; }
+    }
+    const t = iso(c.x, c.y, 1.75), best = placement[d] === curStar();
+    const label = tagText(d), name = DISPLAYS[d].name;
+    ctx.font = '700 10px Figtree, Arial, sans-serif';
+    const w = Math.max(ctx.measureText(label).width, ctx.measureText(name).width) + 14;
+    ctx.fillStyle = best ? '#FF6A00' : '#ffffff'; ctx.beginPath(); ctx.roundRect(t.x - w / 2, t.y - 26, w, 27, 5); ctx.fill();
+    ctx.strokeStyle = best ? '#FF6A00' : 'rgba(31,31,31,0.35)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = '#1F1F1F'; ctx.textAlign = 'center';
+    ctx.font = '600 8.5px Figtree, Arial, sans-serif'; ctx.fillText(name, t.x, t.y - 16);
+    ctx.font = '800 10px Figtree, Arial, sans-serif'; ctx.fillText(label, t.x, t.y - 4.5);
+    ctx.textAlign = 'left';
+  }
+}
+
+// ════════════ Drawing: 5 camera views (3D corner CCTV look) ════════════
+const CAM_W = 320, CAM_H = 200;
+// Two extra ceiling cameras straight above the outside doors, looking straight down: from above nobody can hide
+// behind someone else, so this is where counting is most accurate. Each one watches its door's counting line.
+const DOOR_CAMS = [
+  { id:'door-front', cam:'CAM-06', name:'Front door · overhead', line:'front', C:[3.5, 13.3, 3.0], r:[1, 0, 0], u:[0, -1, 0], outside:{ x:-2, y:14, w:11, d:2.5 },
+    door:{ x0:FRONT_DOOR.x0, y0:13.85, x1:FRONT_DOOR.x1, y1:14.7 }, tag:'FRONT DOOR · IN / OUT', tagAt:[3.5, 15.25] },
+  { id:'door-exit',  cam:'CAM-07', name:'Exit door · overhead',  line:'exit',  C:[0.7, 3.4, 3.0],  r:[0, 1, 0], u:[1, 0, 0],  outside:{ x:-2.5, y:0, w:2.5, d:9 },
+    door:{ x0:-0.7, y0:EXIT_DOOR.y0, x1:0.15, y1:EXIT_DOOR.y1 }, tag:'EXIT DOOR · OUT', tagAt:[-1.1, 3.4] },
+];
+document.getElementById('cams').innerHTML = [...ZONES.slice().sort((a, b) => a.cam.localeCompare(b.cam)), ...DOOR_CAMS]
+  .map(z => `<div class="cam"><canvas id="cv-${z.id}" width="${CAM_W * 2}" height="${CAM_H * 2}" aria-label="${z.cam} ${z.name} camera view"></canvas></div>`).join('');
+const camCtx = Object.fromEntries([...ZONES, ...DOOR_CAMS].map(z => { const c = document.getElementById('cv-' + z.id).getContext('2d'); c.scale(2, 2); return [z.id, c]; }));
+// 3D corner CCTV: each zone camera hangs 2.8 m up in the zone's back corner and looks down across the zone,
+// drawn with real perspective (things further away are smaller). World: x = right, y = towards the entrance, z = up.
+const CAM_TOP = 22, CAM_BOT = 20, CAM_VIEW_CY = CAM_TOP + (CAM_H - CAM_TOP - CAM_BOT) / 2;
+const CAM_F = (CAM_W / 2) / Math.tan(39 * Math.PI / 180);   // 78° wide lens, like a typical ceiling camera
+const NEAR = 0.15;
+const vSub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const vDot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const vCross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const vNorm = a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+// Zones with counters, racks or desks along the back wall get their camera in the front corner, looking back at them.
+const CAM_FRONT = { checkout: true, access: true, consult: true };
+const camRig = Object.fromEntries(ZONES.map(z => {
+  const front = CAM_FRONT[z.id];
+  const C = front ? [z.x + z.w - 0.25, z.y + z.d - 0.25, 2.8] : [z.x + 0.25, z.y + 0.25, 2.8];
+  const T = front ? [z.x + z.w * 0.4, z.y + z.d * 0.36, 0] : [z.x + z.w * 0.6, z.y + z.d * 0.62, 0];
+  const f = vNorm(vSub(T, C)), r = vNorm(vCross([0, 0, 1], f));   // this world is mirrored (y points forward), hence up × forward
+  let u = vCross(r, f); if (u[2] < 0) u = u.map(v => -v);
+  return [z.id, { C, f, r, u }];
+}));
+const toCam = (rig, p) => { const d = vSub(p, rig.C); return [vDot(d, rig.r), vDot(d, rig.u), vDot(d, rig.f)]; };
+let lensF = CAM_F;                 // the overhead door cameras swap in a wider lens while they draw
+const toScreen = c => [CAM_W / 2 + c[0] / c[2] * lensF, CAM_VIEW_CY - c[1] / c[2] * lensF];
+function clipNear(poly) {          // cut away the part of a shape that is behind the lens
+  const out = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length], ain = a[2] >= NEAR, bin = b[2] >= NEAR;
+    if (ain) out.push(a);
+    if (ain !== bin) { const t = (NEAR - a[2]) / (b[2] - a[2]); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, NEAR]); }
+  }
+  return out;
+}
+function poly3(g, rig, pts, fill, stroke) {
+  const cs = clipNear(pts.map(p => toCam(rig, p))); if (cs.length < 3) return;
+  g.beginPath(); cs.forEach((c, i) => { const [x, y] = toScreen(c); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath();
+  g.fillStyle = fill; g.fill();
+  if (stroke) { g.strokeStyle = stroke; g.lineWidth = 0.6; g.stroke(); }
+}
+function line3(g, rig, a, b) {
+  let ca = toCam(rig, a), cb = toCam(rig, b);
+  if (ca[2] < NEAR && cb[2] < NEAR) return;
+  if (ca[2] < NEAR || cb[2] < NEAR) { const t = (NEAR - ca[2]) / (cb[2] - ca[2]), m = [ca[0] + (cb[0] - ca[0]) * t, ca[1] + (cb[1] - ca[1]) * t, NEAR]; if (ca[2] < NEAR) ca = m; else cb = m; }
+  const [x1, y1] = toScreen(ca), [x2, y2] = toScreen(cb); g.moveTo(x1, y1); g.lineTo(x2, y2);
+}
+// CCTV colours: slightly faded, baked into each colour once (a live canvas filter costs far more)
+const fadedCache = new Map();
+function faded(hex) {
+  let c = fadedCache.get(hex); if (c) return c;
+  const n = parseInt(hex.slice(1), 16), r = n >> 16, gg = (n >> 8) & 255, b = n & 255, l = 0.3 * r + 0.59 * gg + 0.11 * b, k = 0.72;
+  const m = v => Math.max(0, Math.min(255, Math.round(l + (v - l) * k)));
+  c = '#' + ((m(r) << 16) | (m(gg) << 8) | m(b)).toString(16).padStart(6, '0'); fadedCache.set(hex, c); return c;
+}
+// Same shapes as box3/poly3, but saved as ready-made paths: walls, tables and racks never move, so each camera works them out once
+function path3(rig, pts) {
+  const cs = clipNear(pts.map(p => toCam(rig, p))); if (cs.length < 3) return null;
+  const pa = new Path2D(); cs.forEach((c, i) => { const [x, y] = toScreen(c); i ? pa.lineTo(x, y) : pa.moveTo(x, y); }); pa.closePath(); return pa;
+}
+function boxPaths(rig, x, y, z0, w, d, h, color, out) {
+  const x1 = x + w, y1 = y + d, z1 = z0 + h, C = rig.C;
+  const fog = Math.min(36, Math.hypot(x + w / 2 - C[0], y + d / 2 - C[1]) * 2.2);
+  const faces = [
+    { n: [0, 0, 1], c: [x + w / 2, y + d / 2, z1], s: 14, p: [[x, y, z1], [x1, y, z1], [x1, y1, z1], [x, y1, z1]] },
+    { n: [-1, 0, 0], c: [x, y + d / 2, z0 + h / 2], s: -8, p: [[x, y, z0], [x, y1, z0], [x, y1, z1], [x, y, z1]] },
+    { n: [1, 0, 0], c: [x1, y + d / 2, z0 + h / 2], s: -8, p: [[x1, y, z0], [x1, y1, z0], [x1, y1, z1], [x1, y, z1]] },
+    { n: [0, -1, 0], c: [x + w / 2, y, z0 + h / 2], s: -24, p: [[x, y, z0], [x1, y, z0], [x1, y, z1], [x, y, z1]] },
+    { n: [0, 1, 0], c: [x + w / 2, y1, z0 + h / 2], s: -24, p: [[x, y1, z0], [x1, y1, z0], [x1, y1, z1], [x, y1, z1]] },
+  ];
+  for (const fc of faces) if (vDot(fc.n, vSub(C, fc.c)) > 0) { const pa = path3(rig, fc.p); if (pa) out.push({ pa, fill: faded(shade(color, fc.s - fog)) }); }
+  return out;
+}
+// A 3D block: only the faces turned towards the camera are drawn, shaded by direction and darker further away.
+function box3(g, rig, x, y, z0, w, d, h, color) {
+  const x1 = x + w, y1 = y + d, z1 = z0 + h, C = rig.C;
+  const fog = Math.min(36, Math.hypot(x + w / 2 - C[0], y + d / 2 - C[1]) * 2.2);
+  const faces = [
+    { n: [0, 0, 1], c: [x + w / 2, y + d / 2, z1], s: 14, p: [[x, y, z1], [x1, y, z1], [x1, y1, z1], [x, y1, z1]] },
+    { n: [-1, 0, 0], c: [x, y + d / 2, z0 + h / 2], s: -8, p: [[x, y, z0], [x, y1, z0], [x, y1, z1], [x, y, z1]] },
+    { n: [1, 0, 0], c: [x1, y + d / 2, z0 + h / 2], s: -8, p: [[x1, y, z0], [x1, y1, z0], [x1, y1, z1], [x1, y, z1]] },
+    { n: [0, -1, 0], c: [x + w / 2, y, z0 + h / 2], s: -24, p: [[x, y, z0], [x1, y, z0], [x1, y, z1], [x, y, z1]] },
+    { n: [0, 1, 0], c: [x + w / 2, y1, z0 + h / 2], s: -24, p: [[x, y1, z0], [x1, y1, z0], [x1, y1, z1], [x, y1, z1]] },
+  ];
+  for (const fc of faces) if (vDot(fc.n, vSub(C, fc.c)) > 0) poly3(g, rig, fc.p, faded(shade(color, fc.s - fog)), 'rgba(15,23,42,0.18)');
+}
+const OUTER = [   // the store's outside walls, so each camera sees a room, not a floating floor; gaps = the exit door and the front door
+  { x: 0, y: -0.15, w: WX, d: 0.15, h: 2.6, color: '#cbd5e1' },
+  { x: -0.15, y: 0, w: 0.15, d: EXIT_DOOR.y0, h: 2.6, color: '#b8c2cf' }, { x: -0.15, y: EXIT_DOOR.y1, w: 0.15, d: WY - EXIT_DOOR.y1, h: 2.6, color: '#b8c2cf' },
+  { x: WX, y: 0, w: 0.15, d: WY, h: 2.6, color: '#b8c2cf' },
+  { x: 0, y: WY, w: FRONT_DOOR.x0, d: 0.15, h: 0.35, color: '#a1a1aa' }, { x: FRONT_DOOR.x1, y: WY, w: WX - FRONT_DOOR.x1, d: 0.15, h: 0.35, color: '#a1a1aa' },
+  // door frames: a post on each side of both doors, so the openings are easy to spot from above
+  { x: FRONT_DOOR.x0 - 0.15, y: WY - 0.05, w: 0.15, d: 0.25, h: 2.2, color: '#475569' }, { x: FRONT_DOOR.x1, y: WY - 0.05, w: 0.15, d: 0.25, h: 2.2, color: '#475569' },
+  { x: -0.2, y: EXIT_DOOR.y0 - 0.15, w: 0.25, d: 0.15, h: 2.2, color: '#475569' }, { x: -0.2, y: EXIT_DOOR.y1, w: 0.25, d: 0.15, h: 2.2, color: '#475569' },
+];
+// Static scene per camera (floor, tiles, walls, furniture and the items on them), worked out once.
+// Rebuilt only when something in it changes (opening or closing a counter changes its colour).
+const camStatic = {};
+function buildCamStatic(z, rig) {
+  const C = rig.C, items = [], floor = [];
+  const near = (o, m) => o.x < z.x + z.w + m && o.x + o.w > z.x - m && o.y < z.y + z.d + m && o.y + o.d > z.y - m;
+  const dist = (x, y) => Math.hypot(x - C[0], y - C[1]);
+  const add = (k, list) => { if (list.length) items.push({ k, paths: list }); };
+  const fa = path3(rig, [[0, 0, 0], [WX, 0, 0], [WX, WY, 0], [0, WY, 0]]); if (fa) floor.push({ pa: fa, fill: faded('#9aa1ab') });
+  const za = path3(rig, [[z.x, z.y, 0], [z.x + z.w, z.y, 0], [z.x + z.w, z.y + z.d, 0], [z.x, z.y + z.d, 0]]); if (za) floor.push({ pa: za, fill: faded('#cfd4dc') });
+  const grid = new Path2D(), gl = { moveTo: (x, y) => grid.moveTo(x, y), lineTo: (x, y) => grid.lineTo(x, y) };
+  for (let i = Math.ceil(z.x); i <= z.x + z.w; i++) line3(gl, rig, [i, z.y, 0.001], [i, z.y + z.d, 0.001]);
+  for (let j = Math.ceil(z.y); j <= z.y + z.d; j++) line3(gl, rig, [z.x, j, 0.001], [z.x + z.w, j, 0.001]);
+  for (const o of OUTER) add(dist(o.x + o.w / 2, o.y + o.d / 2) + 3, boxPaths(rig, o.x, o.y, 0, o.w, o.d, o.h, o.color, []));
+  for (const w of WALLS) if (near(w, 1.5)) {        // long walls in 0.5 m pieces, so people sort correctly in front of or behind them
+    const alongX = w.w >= w.d, len = alongX ? w.w : w.d, n = Math.max(1, Math.round(len / 0.5)), L = len / n;
+    for (let i = 0; i < n; i++) {
+      const c = alongX ? { x: w.x + i * L, y: w.y, w: L, d: w.d } : { x: w.x, y: w.y + i * L, w: w.w, d: L };
+      add(dist(c.x + c.w / 2, c.y + c.d / 2), boxPaths(rig, c.x, c.y, 0, c.w, c.d, WALL_H, '#a1a1aa', []));
+    }
+  }
+  for (const fu of FURN) if (near(fu, 1)) {
+    // same 0.5 m pieces as the big store view, each with its own item on top: a phone on tables, a product box on racks
+    const alongX = fu.w >= fu.d, len = alongX ? fu.w : fu.d, n = Math.max(1, Math.round(len / 0.5)), L = len / n;
+    for (let i = 0; i < n; i++) {
+      const c = alongX ? { x: fu.x + i * L, y: fu.y, w: L, d: fu.d } : { x: fu.x, y: fu.y + i * L, w: fu.w, d: L };
+      const list = [];
+      if (fu.kind === 'counter') {
+        boxPaths(rig, c.x, c.y, 0, c.w, c.d, fu.h, fu.lane < lanes ? '#10b981' : '#94a3b8', list);
+        if (i === n - 1) boxPaths(rig, c.x + c.w - 0.35, c.y + 0.3, fu.h, 0.25, 0.3, 0.35, '#0ea5e9', list);       // till screen
+      } else if (fu.kind === 'table') {
+        boxPaths(rig, c.x, c.y, 0, c.w, c.d, fu.h, fu.color, list);
+        boxPaths(rig, c.x + c.w / 2 - 0.1, c.y + 0.35, fu.h, 0.2, 0.4, 0.04, '#111827', list);                   // phone on display
+      } else if (fu.kind === 'rack') {
+        boxPaths(rig, c.x, c.y, 0, c.w, c.d, fu.h, fu.color, list);
+        boxPaths(rig, c.x + 0.08, c.y + 0.1, fu.h, c.w - 0.16, c.d - 0.2, 0.22, PROD[i % PROD.length], list);     // product boxes
+      } else {
+        boxPaths(rig, c.x, c.y, 0, c.w, c.d, fu.h, fu.color || '#94a3b8', list);
+        if (fu.kind === 'desk' && i === 1) boxPaths(rig, c.x + 0.05, c.y + 0.15, fu.h, 0.3, 0.08, 0.32, '#1f2937', list);   // desk monitor
+      }
+      add(dist(c.x + c.w / 2, c.y + c.d / 2), list);
+    }
+  }
+  const vg = camCtx[z.id].createRadialGradient(CAM_W / 2, CAM_VIEW_CY, CAM_H * 0.35, CAM_W / 2, CAM_VIEW_CY, CAM_W * 0.62);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.38)');
+  return { key: lanes, floor, grid, items, vg };
+}
+function drawPersonCam(g, rig, p, now) {
+  const s = p.s, bw = 0.34 * s, bh = 0.9 * s, hr = 0.24 * s, bob = p.moving ? Math.abs(Math.sin(now * 10 + p.ph)) * 0.04 : 0;
+  poly3(g, rig, [[p.x - 0.22, p.y - 0.22, 0.002], [p.x + 0.22, p.y - 0.22, 0.002], [p.x + 0.22, p.y + 0.22, 0.002], [p.x - 0.22, p.y + 0.22, 0.002]], 'rgba(15,23,42,0.22)');   // shadow
+  box3(g, rig, p.x - bw / 2, p.y - bw / 2, bob, bw, bw, bh, p.shirt);
+  box3(g, rig, p.x - hr / 2, p.y - hr / 2, bh + bob, hr, hr, hr * 1.05, p.skin);
+  box3(g, rig, p.x - hr / 2 - 0.01, p.y - hr / 2 - 0.01, bh + hr * 1.05 + bob, hr + 0.02, hr + 0.02, 0.05, p.hair);
+}
+function drawCams(now) {
+  const d = new Date(simNow()), clock = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`, blink = Math.floor(now * 2) % 2 === 0;
+  const staff = staffNow();
+  for (const z of ZONES) {
+    const g = camCtx[z.id], rig = camRig[z.id], top = CAM_TOP, bot = CAM_BOT, C = rig.C;
+    if (camOff[z.cam]) {                         // switched off by the test switch: no picture
+      g.fillStyle = '#0b0d11'; g.fillRect(0, 0, CAM_W, CAM_H);
+      g.fillStyle = 'rgba(255,255,255,0.03)'; for (let y = 0; y < CAM_H; y += 3) g.fillRect(0, y, CAM_W, 1);
+      g.textAlign = 'center'; g.fillStyle = '#ef4444'; g.font = '800 16px ui-monospace,Consolas,monospace'; g.fillText('NO SIGNAL', CAM_W / 2, CAM_H / 2);
+      g.fillStyle = '#9ca3af'; g.font = '600 10.5px ui-monospace,Consolas,monospace'; g.fillText(`${z.cam} · ${z.name} · offline`, CAM_W / 2, CAM_H / 2 + 18);
+      g.textAlign = 'left'; continue;
+    }
+    let st = camStatic[z.id]; if (!st || st.key !== lanes) st = camStatic[z.id] = buildCamStatic(z, rig);
+    const dist = (x, y) => Math.hypot(x - C[0], y - C[1]);
+    g.fillStyle = '#20252e'; g.fillRect(0, 0, CAM_W, CAM_H);
+    g.save(); g.beginPath(); g.rect(0, top, CAM_W, CAM_H - top - bot); g.clip();
+    for (const f of st.floor) { g.fillStyle = f.fill; g.fill(f.pa); }
+    g.strokeStyle = 'rgba(80,90,105,0.22)'; g.lineWidth = 0.6; g.stroke(st.grid);
+    // static pieces and people together, far to near, so closer things cover further ones
+    const items = st.items.slice();
+    const seen = [], staffHere = [];
+    for (const p of people) {
+      if (p.alpha < 0.5 || zoneAt(p.x, p.y) !== z) continue;
+      seen.push(p); items.push({ k: dist(p.x, p.y), f: () => drawPersonCam(g, rig, p, now) });
+    }
+    for (const w of staff) if (zoneAt(w.x, w.y) === z) { staffHere.push(w); items.push({ k: dist(w.x, w.y), f: () => drawPersonCam(g, rig, w, now) }); }
+    items.sort((a, b) => b.k - a.k);
+    g.strokeStyle = 'rgba(15,23,42,0.18)'; g.lineWidth = 0.6;
+    for (const it of items) {
+      if (it.f) { it.f(); g.strokeStyle = 'rgba(15,23,42,0.18)'; g.lineWidth = 0.6; continue; }
+      for (const q of it.paths) { g.fillStyle = q.fill; g.fill(q.pa); g.stroke(q.pa); }
+    }
+    // staff are seen by the camera too, marked grey and not counted as customers
+    g.font = '600 8px ui-monospace,Consolas,monospace';
+    for (const w of staffHere) {
+      const cf = toCam(rig, [w.x, w.y, 0]), ch = toCam(rig, [w.x, w.y, 1.32]);
+      if (cf[2] < NEAR || ch[2] < NEAR) continue;
+      const [fx, fy] = toScreen(cf), [hx, hy] = toScreen(ch), hgt = Math.max(8, fy - hy), wid = hgt * 0.48, x0 = (fx + hx) / 2 - wid / 2, y0 = hy - 2;
+      g.strokeStyle = 'rgba(203,213,225,0.9)'; g.lineWidth = 1; g.strokeRect(x0, y0, wid, hgt + 4);
+      g.fillStyle = 'rgba(71,85,105,0.85)'; g.fillRect(x0, y0 - 9, g.measureText('STAFF').width + 4, 9);
+      g.fillStyle = '#f1f5f9'; g.fillText('STAFF', x0 + 2, y0 - 2);
+    }
+    // AI tracking boxes on top, sized from each person's feet and head as the camera sees them
+    g.font = '600 8px ui-monospace,Consolas,monospace';
+    for (const p of seen) {
+      const cf = toCam(rig, [p.x, p.y, 0]), ch = toCam(rig, [p.x, p.y, 1.32 * p.s]);
+      if (cf[2] < NEAR || ch[2] < NEAR) continue;
+      const [fx, fy] = toScreen(cf), [hx, hy] = toScreen(ch), hgt = Math.max(8, fy - hy), wid = hgt * 0.48;
+      const x0 = (fx + hx) / 2 - wid / 2, y0 = hy - 2;
+      g.strokeStyle = '#22c55e'; g.lineWidth = 1; g.strokeRect(x0, y0, wid, hgt + 4);
+      const label = `${p.id.slice(2)} ${clock2(secsInStore(p))}`, tw = g.measureText(label).width + 4;
+      g.fillStyle = 'rgba(22,163,74,0.85)'; g.fillRect(x0, y0 - 9, tw, 9);
+      g.fillStyle = '#f0fdf4'; g.fillText(label, x0 + 2, y0 - 2);
+    }
+    const n = seen.length;
+    // lens vignette, like a real CCTV image
+    g.fillStyle = st.vg; g.fillRect(0, 0, CAM_W, CAM_H);
+    g.restore();
+    g.fillStyle = 'rgba(255,255,255,0.025)';                 // scan lines
+    for (let y = 0; y < CAM_H; y += 3) g.fillRect(0, y, CAM_W, 1);
+    g.fillStyle = 'rgba(0,0,0,0.65)'; g.fillRect(0, 0, CAM_W, top); g.fillRect(0, CAM_H - bot, CAM_W, bot);
+    g.fillStyle = z.color; g.fillRect(0, 0, 4, top);
+    g.font = '700 11px ui-monospace,Consolas,monospace'; g.fillStyle = '#f1f5f9'; g.fillText(`${z.cam} · ${z.name}`, 10, 15);
+    g.textAlign = 'right'; g.fillStyle = '#cbd5e1'; g.fillText(clock, CAM_W - 8, 15);
+    g.textAlign = 'left'; g.fillStyle = blink ? '#ef4444' : '#7f1d1d'; g.beginPath(); g.arc(12, CAM_H - 10, 3.5, 0, 7); g.fill();
+    g.fillStyle = '#cbd5e1'; g.font = '600 10.5px ui-monospace,Consolas,monospace';
+    g.fillText(`REC · ${FPS} fps · frame ${camFrame[z.cam]}`, 21, CAM_H - 6);
+    g.textAlign = 'right'; g.fillStyle = '#86efac'; g.fillText(`${n} detected`, CAM_W - 8, CAM_H - 6); g.textAlign = 'left';
+  }
+}
+
+// ════════════ Overhead door cameras (CAM-06, CAM-07): straight down over each outside door ════════════
+const DOOR_VIEW_H = CAM_H - CAM_TOP - CAM_BOT;
+const DOOR_LENS = 58;                                                  // 116° wide lens, as used by overhead people counters
+const DOOR_F = (CAM_W / 2) / Math.tan(DOOR_LENS * Math.PI / 180);
+for (const dc of DOOR_CAMS) {
+  const [cx, cy, ch] = dc.C, across = ch * Math.tan(DOOR_LENS * Math.PI / 180), along = across * DOOR_VIEW_H / CAM_W;
+  const hx = dc.r[0] ? across : along, hy = dc.r[0] ? along : across;       // how much floor the lens covers
+  dc.rig = { C: dc.C, f: [0, 0, -1], r: dc.r, u: dc.u };
+  dc.box = { x0: cx - hx, x1: cx + hx, y0: cy - hy, y1: cy + hy };
+  const x0 = Math.max(0, cx - hx), y0 = Math.max(0, cy - hy);
+  dc.zone = { id: dc.id, x: x0, y: y0, w: Math.min(WX, cx + hx) - x0, d: Math.min(WY, cy + hy) - y0 };
+}
+function drawDoorCams(now) {
+  const d = new Date(simNow()), clock = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`, blink = Math.floor(now * 2) % 2 === 0;
+  const staff = staffNow();
+  lensF = DOOR_F;
+  try { for (const dc of DOOR_CAMS) drawDoorCam(dc, now, clock, blink, staff); } finally { lensF = CAM_F; }
+}
+function drawDoorCam(dc, now, clock, blink, staff) {
+  {
+    const g = camCtx[dc.id], rig = dc.rig, top = CAM_TOP, bot = CAM_BOT, C = rig.C, B = dc.box;
+    let st = camStatic[dc.id];
+    if (!st || st.key !== lanes) {
+      st = camStatic[dc.id] = buildCamStatic(dc.zone, rig);
+      const o = dc.outside, pv = path3(rig, [[o.x, o.y, -0.01], [o.x + o.w, o.y, -0.01], [o.x + o.w, o.y + o.d, -0.01], [o.x, o.y + o.d, -0.01]]);
+      if (pv) st.floor.unshift({ pa: pv, fill: faded('#6b7280') });          // pavement outside the door
+      const dr = dc.door, dm = path3(rig, [[dr.x0, dr.y0, 0.004], [dr.x1, dr.y0, 0.004], [dr.x1, dr.y1, 0.004], [dr.x0, dr.y1, 0.004]]);
+      if (dm) st.floor.push({ pa: dm, fill: '#2f7d55' });                      // green door mat in the opening, so the doorway stands out
+    }
+    const dist = (x, y) => Math.hypot(x - C[0], y - C[1]);
+    const inView = p => p.x > B.x0 - 0.3 && p.x < B.x1 + 0.3 && p.y > B.y0 - 0.3 && p.y < B.y1 + 0.3;
+    g.fillStyle = '#20252e'; g.fillRect(0, 0, CAM_W, CAM_H);
+    g.save(); g.beginPath(); g.rect(0, top, CAM_W, CAM_H - top - bot); g.clip();
+    for (const f of st.floor) { g.fillStyle = f.fill; g.fill(f.pa); }
+    g.strokeStyle = 'rgba(80,90,105,0.22)'; g.lineWidth = 0.6; g.stroke(st.grid);
+    // the counting line on the floor, flashing green when someone crosses it
+    const L = COUNT_LINES.find(l => l.id === dc.line), hot = simT - (ffFlash[L.id] ?? -9) < 0.6;
+    const la = L.axis === 'y' ? [L.from, L.at, 0.01] : [L.at, L.from, 0.01], lb = L.axis === 'y' ? [L.to, L.at, 0.01] : [L.at, L.to, 0.01];
+    g.beginPath(); line3(g, rig, la, lb); g.strokeStyle = hot ? '#22c55e' : '#3b82f6'; g.lineWidth = hot ? 3.5 : 2.5; g.lineCap = 'round'; g.stroke();
+    // seen from straight above: things further from the centre lean outwards, so draw them first
+    const items = st.items.slice(), seen = [];
+    for (const p of people) { if (p.alpha < 0.5 || !inView(p)) continue; seen.push(p); items.push({ k: dist(p.x, p.y), f: () => drawPersonCam(g, rig, p, now) }); }
+    const staffSeen = staff.filter(inView);
+    for (const w of staffSeen) items.push({ k: dist(w.x, w.y), f: () => drawPersonCam(g, rig, w, now) });
+    items.sort((a, b) => b.k - a.k);
+    g.strokeStyle = 'rgba(15,23,42,0.18)'; g.lineWidth = 0.6;
+    for (const it of items) {
+      if (it.f) { it.f(); g.strokeStyle = 'rgba(15,23,42,0.18)'; g.lineWidth = 0.6; continue; }
+      for (const q of it.paths) { g.fillStyle = q.fill; g.fill(q.pa); g.stroke(q.pa); }
+    }
+    // door name on the pavement outside, so it is clear which way is out
+    const dt = toCam(rig, [dc.tagAt[0], dc.tagAt[1], 0]);
+    if (dt[2] > NEAR) {
+      const [tx, ty] = toScreen(dt);
+      g.font = '800 9px ui-monospace,Consolas,monospace'; const tw = g.measureText(dc.tag).width + 10;
+      g.fillStyle = 'rgba(21,128,61,0.92)'; g.fillRect(tx - tw / 2, ty - 8, tw, 14);
+      g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText(dc.tag, tx, ty + 2.5); g.textAlign = 'left';
+    }
+    // label at the inside-left end of the line, drawn after the walls so nothing covers it
+    const lt = toScreen(toCam(rig, la));
+    g.font = '700 8px ui-monospace,Consolas,monospace'; const lw = g.measureText('COUNT LINE').width + 6;
+    g.fillStyle = hot ? '#16a34a' : '#2563eb'; g.fillRect(lt[0] - lw - 4, lt[1] - 6, lw, 11);
+    g.fillStyle = '#fff'; g.fillText('COUNT LINE', lt[0] - lw - 1, lt[1] + 2);
+    // staff are seen too: grey STAFF box, not counted as customers
+    g.font = '600 8px ui-monospace,Consolas,monospace';
+    for (const w of staffSeen) {
+      const a = toCam(rig, [w.x - 0.3, w.y - 0.3, 1.3]), b = toCam(rig, [w.x + 0.3, w.y + 0.3, 1.3]);
+      if (a[2] < NEAR || b[2] < NEAR) continue;
+      const [ax, ay] = toScreen(a), [bx, by] = toScreen(b), x0 = Math.min(ax, bx), y0 = Math.min(ay, by);
+      g.strokeStyle = 'rgba(203,213,225,0.9)'; g.lineWidth = 1; g.strokeRect(x0, y0, Math.abs(bx - ax), Math.abs(by - ay));
+      g.fillStyle = 'rgba(71,85,105,0.85)'; g.fillRect(x0, y0 - 9, g.measureText('STAFF').width + 4, 9);
+      g.fillStyle = '#f1f5f9'; g.fillText('STAFF', x0 + 2, y0 - 2);
+    }
+    // top-down tracking box around head and shoulders, with the centre point the counting line checks
+    for (const p of seen) {
+      const zt = 1.3 * p.s, a = toCam(rig, [p.x - 0.3, p.y - 0.3, zt]), b = toCam(rig, [p.x + 0.3, p.y + 0.3, zt]), m = toCam(rig, [p.x, p.y, zt]);
+      if (a[2] < NEAR || b[2] < NEAR) continue;
+      const [ax, ay] = toScreen(a), [bx, by] = toScreen(b), [mx, my] = toScreen(m);
+      const x0 = Math.min(ax, bx), y0 = Math.min(ay, by), w = Math.abs(bx - ax), h = Math.abs(by - ay);
+      g.strokeStyle = '#22c55e'; g.lineWidth = 1; g.strokeRect(x0, y0, w, h);
+      g.fillStyle = '#ef4444'; g.beginPath(); g.arc(mx, my, 2, 0, 7); g.fill();
+      const label = p.id.slice(2), tw = g.measureText(label).width + 4;
+      g.fillStyle = 'rgba(22,163,74,0.85)'; g.fillRect(x0, y0 - 9, tw, 9);
+      g.fillStyle = '#f0fdf4'; g.fillText(label, x0 + 2, y0 - 2);
+    }
+    g.fillStyle = st.vg; g.fillRect(0, 0, CAM_W, CAM_H);
+    g.restore();
+    g.fillStyle = 'rgba(255,255,255,0.025)';
+    for (let y = 0; y < CAM_H; y += 3) g.fillRect(0, y, CAM_W, 1);
+    g.fillStyle = 'rgba(0,0,0,0.65)'; g.fillRect(0, 0, CAM_W, top); g.fillRect(0, CAM_H - bot, CAM_W, bot);
+    g.fillStyle = '#3b82f6'; g.fillRect(0, 0, 4, top);
+    g.font = '700 11px ui-monospace,Consolas,monospace'; g.fillStyle = '#f1f5f9'; g.fillText(`${dc.cam} · ${dc.name}`, 10, 15);
+    g.textAlign = 'right'; g.fillStyle = '#cbd5e1'; g.fillText(clock, CAM_W - 8, 15);
+    g.textAlign = 'left'; g.fillStyle = blink ? '#ef4444' : '#7f1d1d'; g.beginPath(); g.arc(12, CAM_H - 10, 3.5, 0, 7); g.fill();
+    g.fillStyle = '#cbd5e1'; g.font = '600 10.5px ui-monospace,Consolas,monospace';
+    g.fillText(`REC · top-down · ${seen.length} in view`, 21, CAM_H - 6);
+    const c = ffDoor[L.id];
+    g.textAlign = 'right'; g.fillStyle = '#86efac'; g.fillText(`IN ${c.in} · OUT ${c.out}`, CAM_W - 8, CAM_H - 6); g.textAlign = 'left';
+  }
+}
+// On the big store view: each overhead camera on the ceiling, with the patch of floor it covers
+function drawDoorCamFloor() {
+  for (const dc of DOOR_CAMS) {
+    const z = dc.zone;
+    poly([iso(z.x, z.y, 0.02), iso(z.x + z.w, z.y, 0.02), iso(z.x + z.w, z.y + z.d, 0.02), iso(z.x, z.y + z.d, 0.02)]);
+    ctx.fillStyle = 'rgba(37,99,235,0.08)'; ctx.fill();
+    ctx.setLineDash([4, 3]); ctx.strokeStyle = 'rgba(37,99,235,0.55)'; ctx.lineWidth = 1.2; ctx.stroke(); ctx.setLineDash([]);
+  }
+}
+function drawDoorCamIcons(blink) {
+  for (const dc of DOOR_CAMS) {
+    const [cx, cy, ch] = dc.C, top = iso(cx, cy, 2.75), foot = iso(cx, cy, 0.02);
+    ctx.setLineDash([2, 3]); ctx.strokeStyle = 'rgba(37,99,235,0.45)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(top.x, top.y); ctx.lineTo(foot.x, foot.y); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = '#1f2937'; ctx.beginPath(); ctx.ellipse(top.x, top.y, 8, 5, 0, 0, 7); ctx.fill();       // dome camera
+    ctx.fillStyle = '#3b82f6'; ctx.beginPath(); ctx.arc(top.x, top.y + 1, 2.6, 0, 7); ctx.fill();
+    if (blink) { ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(top.x - 5, top.y - 2, 1.3, 0, 7); ctx.fill(); }
+    if (mode === 'analysis') continue;
+    const label = `${dc.cam} · OVERHEAD`;
+    ctx.font = '800 9px ui-monospace,Consolas,monospace'; const w = ctx.measureText(label).width + 10;
+    ctx.fillStyle = '#ffffffee'; ctx.beginPath(); ctx.roundRect(top.x + 11, top.y - 8, w, 14, 3); ctx.fill();
+    ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.fillStyle = '#1e40af'; ctx.fillText(label, top.x + 16, top.y + 2);
+  }
+}
+
+// ════════════ Pitch story: 5 steps ════════════
+const STEPS = [
+  { title:'Step 1 · Where do shoppers stop?', text:'The cameras turn every visit into a heatmap. Red means many people stop there. The tables by the door are packed while the back of the store stays quiet.' },
+  { title:'Step 2 · How long do they stay?', text:'Stay time shows real interest, not just people walking past. Shoppers spend the longest at the best-selling tables.' },
+  { title:'Step 3 · What sells at the busy spot?', text:'Put camera data next to till data. The best seller and the runner-up sit side by side by the door, so shoppers get what they came for and leave without seeing the rest.' },
+  { title:'Step 4 · Move the 2 best sellers to the quiet corner, together', text:'Shoppers will walk to the best sellers wherever they are. Move both into the quietest corner: the route passes the other products, and the pair that sells together stays together.' },
+  { title:'Step 5 · After: the busy spots are balanced', text:'Same shoppers, same products, new layout. Traffic spreads across the store and each shopper walks past more products, so more products get a chance to sell.' },
+  { title:'Step 6 · Did it actually sell more?', text:'Every store hour, the system divides shoppers who bought something by the door count (people who walked in). Compare the hours before the move with the hours after, then keep the layout or switch back.' },
+];
+function hourChart() {
+  const now = Math.floor(simT / HOUR), first = Math.max(0, now - 11), cols = [];
+  let moveAt = -1;
+  for (let h = first; h <= now; h++) {
+    const x = hours[h] || { v:[0, 0], b:[0, 0], e:0, b2:0, n0:0, n1:0 }, e = x.e || 0, b = x.b2 || 0, after = x.n1 > x.n0;   // an hour is 'after' when most of it ran under the new layout
+    if (after && moveAt < 0) moveAt = h;
+    cols.push({ h, b, e, after, part: h === now });
+  }
+  const lab = h => `${pad(10 + h)}:00`;
+  return `<div class="hc" role="img" aria-label="Conversion rate per store hour, grey before the move, orange after">
+    ${[25, 50, 75, 100].map(g => `<div class="grid" style="bottom:${g}%"><span>${g}%</span></div>`).join('')}
+    ${cols.map(c => { const r = c.e ? Math.min(1, c.b / c.e) : 0;
+      return `<div class="col${c.after ? ' after' : ''}${c.part ? ' part' : ''}" tabindex="0">
+        ${c.h === moveAt ? '<div class="move" style="left:-4px"><span>Layout changed</span></div>' : ''}
+        <div class="bar" style="height:${Math.round(r * 100)}%"></div>
+        <div class="tip">${lab(c.h)}${c.part ? ' (so far)' : ''}<br><b>${c.e ? Math.round(r * 100) + '%' : 'no data'}</b> · ${c.b} buyers ÷ ${c.e} walked in (door count)</div></div>`; }).join('')}
+  </div><div class="hx">${cols.map(c => `<span>${lab(c.h)}</span>`).join('')}</div>`;
+}
+let step = 0, ff = false, beforeShot = null, starPi = 0, mode = 'live';
+const LAST_STEP = 2;           // layout analysis stops at step 3 (best sellers)
+const $ = id => document.getElementById(id);
+const pct = (a, b) => b ? Math.round(100 * a / b) + '%' : '-';
+const totalStops = s => s.stops.reduce((a, b) => a + b, 0);
+const ranked = s => DISPLAYS.map((_, d) => d).sort((a, b) => s.stops[b] - s.stops[a]);
+function bestPi() {            // best-selling product among the phone tables (racks are fixed to the wall)
+  let b = placement[0];
+  for (let d = 0; d < TABLES.length; d++) if (stat.sales[placement[d]] > stat.sales[b]) b = placement[d];
+  return b;
+}
+const DOOR = [3, 0];           // Table A and Table D, right by the door into the phone area
+function curStar() { return before ? starPi : bestPi(); }
+function quietestTable(s, skip) { let q = -1; for (let d = 0; d < TABLES.length; d++) if (d !== skip && (q < 0 || s.stops[d] < s.stops[q])) q = d; return q; }
+function metrics(s) {
+  const tot = totalStops(s), r = ranked(s);
+  return { tot, top2: tot ? (s.stops[r[0]] + s.stops[r[1]]) / tot : 0, perShopper: s.visitors ? s.seen / s.visitors : 0,
+    door: tot ? (s.stops[DOOR[0]] + s.stops[DOOR[1]]) / tot : 0,
+    fair: tot ? s.stops.filter(v => v / tot >= 0.1).length : 0 };
+}
+const where = d => `${DISPLAYS[d].name}`;
+function bars(rows, max, hotN) {
+  return rows.map((r, i) => `<div class="bar-row"><div class="lb"><b>${r.label}${r.tag || ''}</b><span>${r.sub}</span></div>
+    <div class="track"><div class="fill${i < hotN ? ' hot' : ''}" style="width:${max ? Math.round(100 * r.v / max) : 0}%"></div></div><div class="v">${r.text}</div></div>`).join('');
+}
+function renderPanel() {
+  const s = stat, m = metrics(s), r = ranked(s), P = d => PRODUCTS[placement[d]].name;
+  let h = '';
+  if (step === 0) {
+    const max = s.stops[r[0]] || 1;
+    h = `<h3>Stops per display</h3><div class="sub">Counted from the simulated shoppers · ${m.tot} stops so far</div>` +
+      bars(r.map((d, i) => ({ label:where(d), sub:P(d), v:s.stops[d], text:s.stops[d],
+        tag: i === 0 ? '<span class="tag hot">Busiest</span>' : i === r.length - 1 ? '<span class="tag cold">Quietest</span>' : '' })), max, 2) +
+      `<div class="note">The 2 tables by the door (A and D) get <b>${pct(m.door, 1)}</b> of all stops. The other 6 displays share the rest.</div>`;
+  } else if (step === 1) {
+    const avg = d => s.stops[d] ? s.dwell[d] / s.stops[d] : 0;
+    const rr = DISPLAYS.map((_, d) => d).sort((a, b) => avg(b) - avg(a)), max = avg(rr[0]) || 1;
+    const st = stays.length ? stays.reduce((a, b) => a + b, 0) / stays.length : 0;
+    h = `<h3>Average stay at each display</h3><div class="sub">Seconds a shopper stands there (demo time runs fast)</div>` +
+      bars(rr.map(d => ({ label:where(d), sub:P(d), v:avg(d), text: s.stops[d] ? Math.round(avg(d)) + 's' : '-' })), max, 2) +
+      `<div class="note">Shoppers stay longest at <b>${P(rr[0])}</b>. Average time in the store: <b>${st ? Math.round(st) + 's' : '-'}</b>.</div>`;
+  } else if (step === 2) {
+    const order = PRODUCTS.map((_, i) => i).sort((a, b) => s.sales[b] - s.sales[a]), max = s.sales[order[0]] || 1;
+    const bp = order[0], bd = placement.indexOf(bp), q = quietestTable(s, bd), rank = r.indexOf(bd);
+    h = `<h3>Units sold by product</h3><div class="sub">Mock till data from the simulated shoppers</div>` +
+      bars(order.map((pi, i) => ({ label:PRODUCTS[pi].name, sub:'on ' + where(placement.indexOf(pi)), v:s.sales[pi], text:s.sales[pi],
+        tag: i === 0 ? '<span class="tag hot">Best seller</span>' : '' })), max, 1) +
+      `<div class="note">Best seller: <b>${PRODUCTS[bp].name}</b> on ${where(bd)}, ${rank <= 1 ? 'one of the <b>2 busiest</b> displays' : 'display number ' + (rank + 1) + ' by stops'}.<br>
+      Quietest table: <b>${where(q)}</b> (${P(q)}), only ${s.stops[q]} stops.</div>`;
+  } else if (step === 3) {
+    if (!before && !moveAnim) {
+      const pl = planMove(), others = pl.moves.filter(m => !m.main);
+      h = `<h3>The plan: move the top 2 together</h3>` +
+        pl.moves.filter(m => m.main).map(m => `<div class="swap"><div><b>${PRODUCTS[m.pi].name}</b><span>now on ${where(m.from)}, busy</span></div><div class="to" aria-hidden="true">&rarr;</div><div><b>${where(m.to)}</b><span>${m.to === pl.q ? 'quietest table' : 'right next to it'}</span></div></div>`).join('') +
+        `<div class="note"><b>Why both?</b> Shoppers walk to the best sellers wherever they are, so the route now passes the other products. Keeping the 2 phones side by side keeps the pair that sells together.<br>
+        ${others.length ? `Moving to the busy front: ${others.map(m => `<b>${PRODUCTS[m.pi].name}</b> to ${where(m.to)}`).join(', ')}.` : ''}</div>
+        <div class="note">A picture of today's heatmap is saved when you press the button, so you can compare before and after.</div>`;
+    } else h = `<h3>Moving the displays</h3><div class="note">${moveAnim ? moveAnim.plan.moves.filter(m => m.main).map(m => `${PRODUCTS[m.pi].name} to ${where(m.to)}`).join(' and ') : 'Done'}. The new layout starts collecting data now.</div>`;
+  } else if (step === 5) {
+    const legend = `<div class="legend"><span><i style="background:#8A8A90"></i>Before the move</span><span><i style="background:var(--orange)"></i>After the move</span><span>faded = hour still running</span></div>`;
+    h = `<h3>Conversion rate per store hour</h3><div class="sub">Buyers ÷ door count (people who walked in) · 1 store hour = 45 s of demo time · hover a bar for numbers</div>` + legend + hourChart();
+    if (!before) h += `<div class="note">Only "before" hours so far. Move the best sellers in step 4 to start the comparison.</div>`;
+    else {
+      const cb = before.entries ? Math.min(1, before.buyersOut / before.entries) : 0, ca = stat.entries ? Math.min(1, stat.buyersOut / stat.entries) : 0, d = Math.round((ca - cb) * 100);
+      const verdict = stat.entries < 40 ? `Not enough "after" shoppers yet (${stat.entries} of 40 walked in). Keep it running.`
+        : d >= 3 ? `<b>Conversion went up by ${d} points.</b> Keep the new layout.`
+        : d <= -3 ? `<b>Conversion went down by ${-d} points.</b> Switch back, or try the best seller on a different table.`
+        : `<b>No clear change (${d >= 0 ? '+' : ''}${d} points).</b> Traffic is more balanced, but sales are about the same. Keep measuring before deciding.`;
+      h += `<div class="tiles"><div><b>${Math.round(cb * 100)}%</b><span>before the move<br>${before.buyersOut} buyers ÷ ${before.entries} walked in</span></div>
+        <div><b>${stat.entries ? Math.round(ca * 100) + '%' : '-'}</b><span>after the move<br>${stat.buyersOut} buyers ÷ ${stat.entries} walked in</span></div></div>
+        <div class="note">${verdict}<br>Single hours jump around, so judge on the totals. In a real store, compare 2 weeks before and after, same days and hours, using till receipts and the camera's visitor count.</div>`;
+    }
+  } else {
+    if (!before) h = `<h3>No "after" data yet</h3><div class="note">Go back to step 4 and move the best sellers first.</div>`;
+    else {
+      const b = metrics(before), enough = s.visitors >= 12;
+      const bt = totalStops(before) || 1, at = m.tot || 1;
+      h = `<h3>Before and after the move</h3>
+        <div class="thumbs"><div><small>Before</small><img class="thumb" src="${beforeShot}" width="320" height="200" alt="Store heatmap before the move: heat packed at the tables by the door"></div>
+        <div><small>After</small><div class="note" style="margin:0;height:calc(100% - 18px)">The map on the left is the new layout, live. ${enough ? '' : `Collecting data: <b>${s.visitors}</b> shoppers so far. Fast-forward speeds this up.`}</div></div></div>
+        <div class="tiles">
+          <div><b>${pct(b.door, 1)} &rarr; ${pct(m.door, 1)}</b><span>of stops at the 2 tables by the door</span></div>
+          <div><b>${b.perShopper.toFixed(1)} &rarr; ${m.perShopper ? m.perShopper.toFixed(1) : '-'}</b><span>displays each shopper walks past</span></div>        </div>
+        <div class="legend"><span><i style="background:#8A8A90"></i>Before</span><span><i style="background:var(--orange)"></i>After</span><span>share of stops</span></div>` +
+        DISPLAYS.map((_, d) => { const x = before.stops[d] / bt, y = s.stops[d] / at;
+          return `<div class="ba"><span><b>${where(d)}</b></span><div class="two"><div class="track"><div class="fill" style="width:${Math.round(x * 250)}%"></div></div><div class="track"><div class="fill hot" style="width:${Math.round(y * 250)}%"></div></div></div><span class="v">${pct(x, 1)} &rarr; ${pct(y, 1)}</span></div>`; }).join('') +
+        `<div class="note">Simulated shoppers, so these numbers show the idea, not a promise. In a real store: run the new layout for 2 weeks, then compare camera data and till data before and after.</div>`;
+    }
+  }
+  if (h !== lastPanel) { $('panel').innerHTML = h; lastPanel = h; }   // only redraw when something changed (keeps hover tooltips steady)
+}
+let lastPanel = '';
+let liveHeat = false;
+function toggleHeat() {
+  if (mode !== 'live') return;
+  liveHeat = !liveHeat; heatOn = liveHeat;
+  const b = $('heatBtn'); b.textContent = liveHeat ? tr('heatHide') : tr('heatShow');
+  b.classList.toggle('on', liveHeat); b.setAttribute('aria-pressed', liveHeat);
+  $('heatLegend').hidden = !heatOn; if (heatOn) refreshHeat();
+}
+// +1 counter opens the next lane, -1 counter closes the last one opened. Returns false when there is nothing to change.
+function changeLanes(delta, by = 'demo') {
+  const next = Math.max(1, Math.min(LANES_TOTAL, lanes + delta));
+  if (next === lanes) return false;
+  const opened = next > lanes, ln = opened ? next - 1 : lanes - 1;
+  lanes = next;
+  logEvent(opened ? 'lane_opened' : 'lane_closed', `Checkout Lane ${ln + 1} ${opened ? 'opened' : 'closed'} (${by}) · ${lanes} of ${LANES_TOTAL} open`);
+  const line = l => people.filter(p => p.inQ && p.lane === l).sort((a, b) => a.join - b.join);
+  if (opened) {                // people at the back of the longest line walk over to the new counter
+    const fair = Math.ceil(people.filter(p => p.inQ).length / lanes);
+    const take = Math.min(LANE_MAX[ln] + 1, fair);
+    for (let k = 0; k < take; k++) {
+      let longest = 0; for (let l = 1; l < ln; l++) if (line(l).length > line(longest).length) longest = l;
+      const from = line(longest); if (from.length <= k + 1) break;     // stop once the new line is as long as the others
+      const p = from[from.length - 1]; p.lane = ln; p.qArrived = false; p.path = [];
+    }
+  } else line(ln).forEach(p => {   // a closing counter's line joins the shortest open line (whoever is being served finishes)
+    const n = LANE_X.map((_, l) => line(l).length); let best = 0;
+    for (let l = 1; l < lanes; l++) if (n[l] < LANE_MAX[l] + 1 && n[l] < n[best]) best = l;
+    p.lane = best; p.qArrived = false; p.path = [];
+  });
+  return true;
+}
+// A group of 5 shoppers stops and chats in the middle of the main aisle, blocking the walkway (situation "aisle")
+const GATHER_SPOT = { x:12.9, y:9.9, name:'main aisle' };
+let gatherHold = 45;           // how long the group stays (Spot: long enough for the alert; Respond: until staff guide them aside)
+function gatherGroup() {
+  const free = people.filter(p => p.alpha > 0.9 && !p.inQ && !p.deskWait && !p.gather && (p.state === 'browse' || p.state === 'walk') && p.next !== 'out');
+  free.sort((a, b) => Math.hypot(a.x - GATHER_SPOT.x, a.y - GATHER_SPOT.y) - Math.hypot(b.x - GATHER_SPOT.x, b.y - GATHER_SPOT.y));
+  const group = free.slice(0, 5);
+  while (group.length < 5) { const p = makePerson(rand(3.0, 4.0), 14.9); people.push(p); group.push(p); }   // not enough shoppers: some walk in
+  group.forEach((p, i) => {
+    const a = i / group.length * Math.PI * 2, spot = nearestFree(GATHER_SPOT.x + Math.cos(a) * 0.65, GATHER_SPOT.y + Math.sin(a) * 0.4);
+    p.gather = true; p.resume = undefined; goTo(p, spot, 'gather');
+  });
+  logEvent('group_gathered', `A group of ${group.length} gathers in the ${GATHER_SPOT.name}`);
+}
+// Overcrowding: staff hold new shoppers at the front door; entry resumes by itself once inside drops below 90% of capacity
+function pauseEntry(by) {
+  if (entryPaused) return;
+  entryPaused = true; entryBy = by;
+  logEvent('entry_paused', `Entry paused at the front door (${by}): ${ffInside()} inside, capacity ${capLimit}`);
+}
+function resumeEntry() {
+  if (!entryPaused) return;
+  entryPaused = false;
+  logEvent('entry_resumed', `Entry resumed: ${ffInside()} inside, below 90% of capacity ${capLimit}`);
+}
+// ── Respond: staff go where they are needed only after the operator presses Acknowledge on the dashboard ──
+function sendStaff(kind, target, extra, onArrive, note) {
+  const w = Object.assign(worker(STAFF_START.x, STAFF_START.y), { speed: 2.3, ph: Math.random() * 6 });
+  w.path = [...findPath(w.x, w.y, target.x, target.y), ...(extra || [])];
+  runners.push({ w, kind, arrived: false, onArrive });
+  logEvent('staff_sent', `${note} (acknowledged by operator)`);
+}
+function runStaff(dt) {
+  for (const r of runners.slice()) {
+    if (r.arrived) { r.w.moving = false; continue; }
+    if (moveAlong(r.w, dt)) { r.arrived = true; r.w.moving = false; if (r.onArrive) r.onArrive(r); }
+  }
+}
+const lanesComing = () => runners.filter(r => r.kind === 'cashier').length;
+function onAcknowledge(type) {
+  // Queue: Acknowledge sends a cashier in 3 Respond (in 2 Spot the operator uses +1 counter).
+  // Capacity, aisle and camera live in 2 Spot only: there Acknowledge sends door staff, floor staff or IT.
+  if (scn === 0 || (sit === 'queue' && scn !== 2)) return;
+  if (sit === 'camera' && type === 'camera_offline' && sitStage === 1) {
+    logEvent('it_alerted', `IT sent to fix ${SIT_CAM} (acknowledged by operator)`); sitStage = 2; sitT = 0;   // back on 20 s later
+  }
+  if (sit === 'queue' && (type === 'queue_spill' || type === 'queue_building')) {
+    const ln = lanes + lanesComing(); if (ln >= LANES_TOTAL) return;   // every counter is open or has a cashier on the way
+    // a cashier walks round the end of the counters to the back of the next closed counter, then opens it
+    sendStaff('cashier', { x: 0.75, y: 2.3 }, [{ x: 0.75, y: 0.4 }, { x: LANE_X[ln], y: 0.4 }],
+      r => { runners = runners.filter(q => q !== r); changeLanes(+1, 'cashier arrived'); }, `Cashier sent to open Lane ${ln + 1}`);
+  }
+  if (sit === 'capacity' && (type === 'capacity_near' || type === 'capacity_over') && !runners.some(r => r.kind === 'door') && !doorControl) {
+    sendStaff('door', DOOR_POST, null, () => { doorControl = true; logEvent('door_control', `Door staff in place at the front door: controlling entry (capacity ${capLimit})`); },
+      'Door staff sent to the front door to control entry');
+  }
+  if (sit === 'aisle' && type === 'walkway_blocked' && !runners.some(r => r.kind === 'guide')) {
+    sendStaff('guide', { x: GATHER_SPOT.x - 0.9, y: GATHER_SPOT.y + 0.7 }, null, r => {
+      for (const p of people) if (p.gather && p.state === 'gather') p.timer = Math.random() * 1.5;
+      logEvent('group_guided', 'Floor staff guided the group aside: walkway clear');
+      r.arrived = false; r.w.path = findPath(r.w.x, r.w.y, STAFF_START.x, STAFF_START.y);          // then walks back
+      r.onArrive = q => { runners = runners.filter(x => x !== q); };
+    }, 'Floor staff sent to the main aisle');
+  }
+}
+// Start the picked situation a few seconds into scenario 2 (Spot) or 3 (Respond)
+const SIT_CAM = 'CAM-03';
+function situationTick(dt) {
+  if (entryPaused && ffInside() < capLimit * 0.9) resumeEntry();     // whoever paused it, the door reopens once there is room
+  if (scn === 0) return;
+  sitT += dt;
+  if (doorControl && !entryPaused && ffInside() >= capLimit) pauseEntry('door staff');   // Respond: door staff at their post hold the door when full
+  if (sit === 'aisle' && sitStage === 0 && sitT >= 1) { gatherHold = 150; gatherGroup(); sitStage = 1; sitT = 0; }   // they stay until floor staff arrive (after Acknowledge), or 150 s at most
+  if (sit === 'camera') {
+    if (sitStage === 0 && sitT >= 3) { setCamera(SIT_CAM, true, 'fault'); sitStage = 1; sitT = 0; }
+    if (sitStage === 2 && sitT >= 20) { setCamera(SIT_CAM, false, 'fixed by IT'); sitStage = 3; }   // after Acknowledge sent IT
+  }
+}
+function seedQueue(n) {        // people already standing in line 1
+  for (let i = 0; i < n; i++) {
+    const p = makePerson(0, 0), s = slotPos(0, i);
+    p.x = s.x; p.y = s.y; p.inQ = true; p.lane = 0; p.join = ++joinSeq; p.qArrived = true; p.state = 'queue';
+    p.enterT = simNow() - rand(60, 240) * 1000;
+    people.push(p);
+  }
+}
+function loadScenario(n, s) {
+  if (s && SITUATIONS.includes(s)) sit = s;
+  if (n === 2) sit = 'queue';                     // 3 Respond is always the queue spillover
+  scn = n; restart();
+  if (n >= 1 && sit === 'queue') seedQueue(10);
+  respondT = 1.5;
+  ff_base = people.length;
+  if (n > 0 && sit === 'queue') logEvent('queue_seeded', '10 people already in the checkout line at the start');
+  // a crowded day: the store already runs 3 counters, so this situation is about the number of people inside, not the checkout line
+  if (n > 0 && sit === 'capacity') { lanes = 3; logEvent('lane_opened', `Checkout Lane 3 opened (busy day) · 3 of ${LANES_TOTAL} open`); }
+  document.querySelectorAll('.scn').forEach((b, i) => b.classList.toggle('on', i === n));
+}
+function setMode(m) {
+  if (m === 'analysis' && scn !== 0) { scn = 0; mode = m; document.querySelectorAll('.scn').forEach((b, i) => b.classList.toggle('on', i === 0)); restart(); return; }   // analysis runs on a normal day
+  mode = m;
+  document.querySelectorAll('.mode').forEach(b => { const on = b.dataset.mode === m; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+  document.querySelectorAll('[data-show]').forEach(el => el.hidden = el.dataset.show !== m);
+  heatOn = m === 'analysis' || liveHeat; $('heatLegend').hidden = !heatOn; if (heatOn) refreshHeat();
+  if (m === 'live') liveHeader(); else go(step);
+}
+function liveHeader() {
+  const tx = scn === 0 ? (uiLang === 'ms' ? PHASES_MS[0] : PHASES[0]) : SIT_TEXT[uiLang === 'ms' ? 'ms' : 'en'][sit][scn];
+  $('stepTitle').textContent = tx.title; $('stepText').textContent = tx.text;
+}
+// Part 1 panel: zone cameras + raw rows + capture counters
+const LIST = ZONES.slice().sort((a, b) => a.cam.localeCompare(b.cam));
+$('camList').innerHTML = LIST.map(z => `<div class="crow"><div class="bar" style="background:${z.color}"></div>
+  <div><div class="nm">${z.name}</div><div class="cm">${z.cam} · rtsp://umstore-01/${z.cam.toLowerCase()}</div></div>
+  <div class="lv" id="lv-${z.id}" data-i18n="live">Live</div><div class="n"><b id="n-${z.id}">0</b> <span data-i18n="inView">in view</span></div></div>`).join('');
+// A camera can go offline (situation "camera") to show how the system copes: no video, no heartbeat, no detections
+let camOff = {};
+function setCamera(cam, off, by = 'fault') {
+  if (!!camOff[cam] === off) return;
+  camOff[cam] = off;
+  const z = ZONES.find(q => q.cam === cam);
+  logEvent(off ? 'camera_offline' : 'camera_online', `${cam} (${z ? z.name : ''}) ${off ? 'switched off' : 'back on'} (${by})`);
+  paintCamSwitches();
+}
+function paintCamSwitches() {   // the zone camera list shows Live / Offline for each camera
+  for (const z of ZONES) {
+    const off = !!camOff[z.cam], lv = $('lv-' + z.id); if (!lv) continue;
+    lv.dataset.i18n = off ? 'offline' : 'live'; lv.textContent = tr(lv.dataset.i18n); lv.classList.toggle('off', off);
+    lv.closest('.crow').classList.toggle('cam-off', off);
+  }
+}
+let shownRows = 0;
+function renderLive(counts) {
+  liveHeader();
+  for (const z of ZONES) $('n-' + z.id).textContent = camOff[z.cam] ? '–' : counts[z.id];
+  $('capInfo').textContent = `${framesTotal.toLocaleString()} ${tr('frames')} · ${rawRows.length.toLocaleString()} ${tr('rows')} · ${latency} ${tr('delay')}`;
+  $('feedState').className = 'live ' + (bc ? 'is-on' : 'is-off');
+  $('feedText').textContent = bc ? tr('feedOn') : tr('feedOff');
+  $('kIn').textContent = ff_in; $('kOut').textContent = ff_out; $('kNow').textContent = ffInside();
+  const fresh = rawRows.length - shownRows; shownRows = rawRows.length;
+  $('rows').innerHTML = rawRows.slice(-30).reverse().map((r, i) =>
+    `<div class="tr${i < Math.min(fresh, 30) ? ' new' : ''}"><span>${r.ts.slice(11, 19)}</span><span>${r.cam}</span><span>${r.frame}</span><span class="p">${r.vid}</span><span>${r.x}, ${r.y}</span><span>${r.zone}</span><span class="${r.secs >= 300 ? 'lg' : ''}">${mmss(r.secs)}</span><span>${r.conf}</span></div>`).join('');
+}
+function go(n) {
+  // Only steps 1-3 are shown: moving products and the sales check need real till data, which we do not have
+  step = Math.max(0, Math.min(LAST_STEP, n));
+  if (mode !== 'analysis') { mode = 'analysis'; setMode('analysis'); return; }
+  document.querySelectorAll('.stp').forEach((b, i) => { b.classList.toggle('on', i === step); b.setAttribute('aria-selected', i === step); });
+  $('stepTitle').textContent = STEPS[step].title; $('stepText').textContent = STEPS[step].text;
+  $('backBtn').disabled = step === 0; $('nextBtn').disabled = step === LAST_STEP;
+  renderPanel();
+}
+// The smart move: the 2 best-selling products move TOGETHER into the quietest corner.
+// Shoppers still walk to them (so they pass everything else), and the pair that sells together stays side by side.
+function planMove() {
+  const star = bestPi();
+  let partner = -1;
+  for (let d = 0; d < TABLES.length; d++) { const pi = placement[d]; if (pi !== star && (partner < 0 || stat.sales[pi] > stat.sales[partner])) partner = pi; }
+  const sd = placement.indexOf(star), pd0 = placement.indexOf(partner);
+  let q = -1;
+  for (let d = 0; d < TABLES.length; d++) if (d !== sd && d !== pd0 && (q < 0 || stat.stops[d] < stat.stops[q])) q = d;
+  let near = -1, nd = 1e9;
+  for (let d = 0; d < TABLES.length; d++) { if (d === q) continue; const a = dCenter(d), b = dCenter(q), dist = Math.hypot(a.x - b.x, a.y - b.y); if (dist < nd) { nd = dist; near = d; } }
+  const newPl = placement.slice(), swap = (i, j) => { [newPl[i], newPl[j]] = [newPl[j], newPl[i]]; };
+  swap(sd, q);
+  const pd = newPl.indexOf(partner); if (pd !== near) swap(pd, near);
+  const moves = PRODUCTS.map((_, pi) => ({ pi, from: placement.indexOf(pi), to: newPl.indexOf(pi), main: pi === star || pi === partner })).filter(m => m.from !== m.to);
+  return { star, partner, q, near, newPl, moves };
+}
+function doMove() {
+  if (before || moveAnim) return;
+  if (step !== 3) go(3);
+  const plan = planMove(); starPi = plan.star;
+  refreshHeat(); drawScene({}, performance.now() / 1000);
+  beforeShot = cv.toDataURL('image/jpeg', 0.75);
+  moveAnim = { plan, t:0 };
+  go(3);
+}
+function finishMove() {
+  placement = moveAnim.plan.newPl.slice();
+  logEvent('layout_changed', moveAnim.plan.moves.filter(m => m.main).map(m => `${PRODUCTS[m.pi].name} to ${where(m.to)}`).join(', '));
+  moveAnim = null; before = stat; period++; stat = newStat();
+  heat.fill(0); peak = null; ictx.clearRect(0, 0, VW, VH);
+  go(4);
+}
+function restart() {
+  simEpoch = Math.max(Date.now(), simEpoch + simT * 1000);   // never jump back in time, even after fast-forward
+  people = []; server.fill(null); simT = 0; spawnT = 0; joinSeq = 0; visitorSeq = 0;
+  deskQueue = []; deskBusy = [null, null]; servedQ = 0; qWaits = [];
+  truthRows = []; doorLog = []; eventLog = []; trackSeq = 5000; ghostSeq = 8000; spill = false; spillCand = null; spillPeak = { q:0, n:0 };
+  rawRows = []; framesTotal = 0; for (const k in camFrame) camFrame[k] = 0;
+  heat.fill(0); peak = null; stays = []; sel = null; ictx.clearRect(0, 0, VW, VH);
+  placement = START_PLACEMENT.slice(); period = 0; stat = newStat(); before = null; beforeShot = null; moveAnim = null; starPi = 0;
+  const seedN = sit === 'capacity' && scn > 0 ? Math.min(Math.round(capLimit * 0.65), 60) : 10;   // over capacity: start busy so the alert comes quickly in a live demo
+  for (let i = 0; i < seedN; i++) spawn(true);
+  for (const p of people) p.enterT = simNow() - rand(20, 150) * 1000;
+  step = 0; shownRows = 0; lanes = 1; hours = [];
+  camOff = {}; paintCamSwitches();
+  sitT = 0; sitStage = 0; entryPaused = false; waitingOutside = 0; gatherHold = 45;
+  runners = []; doorControl = false;
+  ff_in = 0; ff_out = 0; ffEvents = []; ffFlash = {}; ffDoor = { front:{ in:0, out:0 }, exit:{ in:0, out:0 } }; ff_base = people.length;   // people already inside count as the starting occupancy
+  send({ type:'hello', store_id:'umstore-01', sim_start:tstamp(new Date(simEpoch)), zones:ZONES.map(z => ({ zone_id:z.id, zone_name:z.name, camera_id:z.cam, x_m:z.x, y_m:z.y, width_m:z.w, depth_m:z.d })),
+    count_lines:COUNT_LINES.map(L => ({ line_id:L.id, door:L.name, axis:L.axis, at_m:L.at, from_m:L.from, to_m:L.to, inward:L.inward })) });
+  logEvent('scenario_start', scn === 0 ? PHASES[0].title : SIT_TEXT.en[sit][scn].title);
+  setMode(mode);
+}
+function toggleFF() { ff = !ff; $('ffBtn').classList.toggle('on', ff); $('ffBtn').setAttribute('aria-pressed', ff); $('ffBtn').textContent = ff ? tr('ffNormal') : tr('ff'); }
+$('ffBtn').onclick = toggleFF;
+const restartAny = () => mode === 'live' ? loadScenario(scn) : restart();
+$('restartBtn').onclick = restartAny;
+$('dlBtn').onclick = () => { const m = $('dlMenu'), open = m.hidden; m.hidden = !open; $('dlBtn').setAttribute('aria-expanded', open); };
+document.querySelectorAll('[data-dl]').forEach(b => b.onclick = () => DOWNLOADS[b.dataset.dl]());
+$('heatBtn').onclick = toggleHeat;
+document.querySelectorAll('.scn').forEach((b, i) => b.onclick = () => loadScenario(i));
+// ════════════ Language and theme: chosen in the one-page top bar, which tells every tab at once ════════════
+// On its own this page stays English and light. The on-screen CCTV text inside the camera images stays English, like real camera footage.
+const UI = {
+  en: { sub:'Door counts and live camera data · click any camera to enlarge it', simNote:'Simulated shoppers, mock camera and till data',
+    restrTitle:'Restricted · authorised personnel only', restrText:'Live camera views can show identifiable people, which is personal data under PDPA. Staff use the anonymous dashboard.',
+    zoneCams:'Zone cameras', zoneCamsSub:'· one per zone, people in view now', rawTitle:'Raw camera data', rawSub:'1 row = 1 person seen in 1 frame · 5 fps per camera',
+    hTime:'time', hCam:'camera', hFrame:'frame', hVis:'visitor', hZone:'zone', hInZone:'in zone', hConf:'conf',
+    kIn:'Walked in (door count)', kOut:'Walked out', kNow:'Inside now', scn1:'Observe flow', scn2:'Spot a problem', scn3:'Respond (queue)',
+    dl:'Download mock data', dlCam:'Camera data', dlCamS:'noisy, like a real detector', dlTruth:'Ground truth', dlTruthS:'true positions, for scoring',
+    dlDoor:'Door events', dlDoorS:'every counting-line crossing', dlEv:'Scenario events', dlEvS:'queue spill, lane opened', restart:'Restart demo',
+    keys:'Click any camera to enlarge · Esc closes · Keys: 1-3 scenario · + / - counter · H heatmap · F fast · R restart',
+    live:'Live', inView:'in view', frames:'frames', rows:'rows', delay:'ms 5G delay (simulated)',
+    feedOn:'Live feed to the dashboard: on', feedOff:'Live feed off: open both pages from the same folder or site',
+    heatShow:'Show heatmap & flow', heatHide:'Hide heatmap & flow', ff:'Fast-forward 4x', ffNormal:'Normal speed',
+    testTitle:'Test switches', testText:'Trigger situations to check the alerts. Switch a camera off in the camera list above.', gatherBtn:'Group gathers in the main aisle',
+    camOff:'Switch off', camOn:'Switch on', offline:'Offline' },
+  ms: { sub:'Kiraan pintu dan data kamera langsung · klik mana-mana kamera untuk besarkan', simNote:'Pembeli simulasi, data kamera dan kaunter contoh',
+    restrTitle:'Terhad · kakitangan yang dibenarkan sahaja', restrText:'Paparan kamera langsung boleh menunjukkan orang yang boleh dikenal pasti, iaitu data peribadi di bawah PDPA. Staf menggunakan papan pemantauan tanpa nama.',
+    zoneCams:'Kamera zon', zoneCamsSub:'· satu bagi setiap zon, orang dalam paparan sekarang', rawTitle:'Data kamera mentah', rawSub:'1 baris = 1 orang dilihat dalam 1 bingkai · 5 fps setiap kamera',
+    hTime:'masa', hCam:'kamera', hFrame:'bingkai', hVis:'pelawat', hZone:'zon', hInZone:'dalam zon', hConf:'yakin',
+    kIn:'Masuk (kiraan pintu)', kOut:'Keluar', kNow:'Dalam kedai', scn1:'Lihat aliran', scn2:'Kesan masalah', scn3:'Bertindak (barisan)',
+    dl:'Muat turun data contoh', dlCam:'Data kamera', dlCamS:'ada ralat, seperti pengesan sebenar', dlTruth:'Jawapan sebenar', dlTruthS:'kedudukan sebenar, untuk pemarkahan',
+    dlDoor:'Peristiwa pintu', dlDoorS:'setiap lintasan garisan kiraan', dlEv:'Peristiwa senario', dlEvS:'limpahan barisan, kaunter dibuka', restart:'Mula semula demo',
+    keys:'Klik kamera untuk besarkan · Esc untuk tutup · Kekunci: 1-3 senario · + / - kaunter · H peta haba · F laju · R mula semula',
+    live:'Langsung', inView:'dalam paparan', frames:'bingkai', rows:'baris', delay:'ms kelewatan 5G (simulasi)',
+    feedOn:'Suapan langsung ke papan pemantauan: hidup', feedOff:'Suapan langsung mati: buka kedua-dua halaman dari folder atau laman yang sama',
+    heatShow:'Tunjuk peta haba & aliran', heatHide:'Sembunyi peta haba & aliran', ff:'Laju 4x', ffNormal:'Kelajuan biasa',
+    testTitle:'Suis ujian', testText:'Cetuskan situasi untuk menguji amaran. Matikan kamera dalam senarai kamera di atas.', gatherBtn:'Sekumpulan orang berkumpul di laluan utama',
+    camOff:'Matikan', camOn:'Hidupkan', offline:'Luar talian' },
+};
+let uiLang = 'en';
+const tr = k => UI[uiLang][k] ?? UI.en[k] ?? k;
+function applyUiLang(l) {
+  uiLang = UI[l] ? l : 'en'; document.documentElement.lang = uiLang;
+  document.querySelectorAll('[data-i18n]').forEach(n => { n.textContent = tr(n.dataset.i18n); });
+  $('heatBtn').textContent = liveHeat ? tr('heatHide') : tr('heatShow');
+  $('ffBtn').textContent = ff ? tr('ffNormal') : tr('ff');
+  liveHeader();
+}
+function applyTheme(th) { if (th === 'dark') document.documentElement.setAttribute('data-theme', 'dark'); else document.documentElement.removeAttribute('data-theme'); }
+window.addEventListener('message', e => {
+  if (e.origin !== location.origin) return;
+  const d = e.data || {};
+  if (d.type === 'sf-prefs') { if (d.lang) applyUiLang(d.lang); if (d.theme) applyTheme(d.theme); }
+});
+
+// ════════════ Enlarge a camera: the store view or any small camera opens big on top; × / Esc / click outside closes ════════════
+const zoomBack = document.createElement('div'); zoomBack.className = 'zoom-back'; zoomBack.hidden = true; document.body.appendChild(zoomBack);
+const zoomX = document.createElement('button'); zoomX.className = 'zoom-x'; zoomX.type = 'button'; zoomX.setAttribute('aria-label', 'Close enlarged camera'); zoomX.textContent = '×';
+let zoomEl = null;
+function camCanvasSize(el, k) {      // small cameras get a sharper canvas while big, so they don't look blurry
+  const c = el.querySelector('canvas'), id = c.id.replace('cv-', '');
+  if (!camCtx[id]) return;
+  c.width = CAM_W * k; c.height = CAM_H * k; camCtx[id].setTransform(k, 0, 0, k, 0, 0);
+}
+function openZoom(el) {
+  if (zoomEl) closeZoom();
+  zoomEl = el; el.classList.add('zoomed'); el.appendChild(zoomX); zoomBack.hidden = false;
+  if (el.classList.contains('cam')) camCanvasSize(el, Math.min(5, Math.ceil(el.getBoundingClientRect().width * (window.devicePixelRatio || 1) / CAM_W)));
+  zoomX.focus();
+}
+function closeZoom() {
+  if (!zoomEl) return;
+  const el = zoomEl; zoomEl = null;
+  el.classList.remove('zoomed'); zoomX.remove(); zoomBack.hidden = true;
+  if (el.classList.contains('cam')) camCanvasSize(el, 2);
+  el.focus();
+}
+document.querySelectorAll('#cams .cam').forEach(el => {
+  const c = el.querySelector('canvas');
+  el.tabIndex = 0; el.setAttribute('role', 'button'); el.setAttribute('aria-label', c.getAttribute('aria-label') + '. Press Enter to enlarge');
+});
+for (const el of [document.querySelector('.scene'), ...document.querySelectorAll('#cams .cam')])
+  el.addEventListener('click', e => { if (e.target === zoomX) return; if (zoomEl !== el) openZoom(el); });
+zoomX.addEventListener('click', e => { e.stopPropagation(); closeZoom(); });
+zoomBack.addEventListener('click', closeZoom);
+
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === 'escape') { closeZoom(); return; }
+  if ((k === 'enter' || k === ' ') && (e.target.classList?.contains('cam') || e.target.classList?.contains('scene'))) { e.preventDefault(); if (zoomEl !== e.target) openZoom(e.target); return; }
+  if (k === 'f') toggleFF(); else if (k === 'r') restartAny();
+  else if (k === 'h') toggleHeat();
+  else if (k >= '1' && k <= '3' && k.length === 1 && mode === 'live') loadScenario(+k - 1);
+  else if (k === '+' || k === '=') changeLanes(+1); else if (k === '-') changeLanes(-1);
+  else if (k === 'd') downloadCSV();
+});
+function updateHeader() {
+  const d = new Date(simNow());
+  $('camClock').textContent = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}  ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  const st = stays.length ? stays : people.filter(p => p.alpha > 0.5).map(secsInStore);
+  const avg = st.length ? st.reduce((a, b) => a + b, 0) / st.length : 0;
+  $('stayVal').textContent = !st.length ? '-' : avg < 60 ? Math.round(avg) + ' s' : (avg / 60).toFixed(1) + ' min';
+  $('trackInfo').textContent = `AI TRACKING ON · ${people.filter(p => p.alpha > 0.5).length} TRACKED`;
+  $('ffLine').textContent = `ENTRY ${ff_in} · EXIT ${ff_out} · INSIDE ${ffInside()}`;
+  const ev = ffEvents[ffEvents.length - 1];
+  $('ffLast').textContent = ev ? `${ev.vid} walked ${ev.dir} · ${ev.door} · ${hms(ev.t)}` : 'Waiting for the first door crossing';
+}
+
+// The dashboard can send commands back over the same channel (e.g. the operator presses +1 counter)
+if (bc) bc.onmessage = e => {
+  const m = e.data || {};
+  if (m.type !== 'command') return;
+  if (m.action === 'open_lane' || m.action === 'open_lane_2') changeLanes(+1, 'operator');
+  else if (m.action === 'close_lane' || m.action === 'close_lane_2') changeLanes(-1, 'operator');
+  else if (m.action === 'load_scenario' && [1, 2, 3].includes(m.value)) {
+    if (m.capacity > 0) capLimit = m.capacity;
+    if (mode !== 'live') setMode('live'); loadScenario(m.value - 1, m.situation);
+  }
+  else if (m.action === 'set_capacity' && m.value > 0) capLimit = m.value;
+  else if (m.action === 'pause_entry') pauseEntry('operator');
+  else if (m.action === 'acknowledge') onAcknowledge(m.value);     // the operator acknowledged an alert: in Respond, staff go and help
+};
+let statusT = 0;
+// Staff positions, 5 times a second, so the dashboard's anonymous views can show staff as grey STAFF dots (staff wear a uniform the system recognises)
+let staffT = 0, staffSeq = 0;
+const staffIds = new WeakMap();   // a fixed id per staff member, so the dashboard can move each dot smoothly
+const staffId = w => { if (!staffIds.has(w)) staffIds.set(w, 'S' + (++staffSeq)); return staffIds.get(w); };
+function sendStaffPositions(dt) {
+  staffT -= dt; if (staffT > 0) return; staffT = 0.2;
+  send({ type:'staff', timestamp:tstamp(new Date(simNow())), staff:staffNow().map(w => ({ id:staffId(w), x:+w.x.toFixed(2), y:+w.y.toFixed(2), moving:!!w.moving })) });
+}
+function sendStatus(dt) {
+  sendStaffPositions(dt);
+  statusT -= dt; if (statusT > 0) return; statusT = 1;
+  const q = people.filter(p => p.inQ);
+  send({ type:'status', timestamp:tstamp(new Date(simNow())), scenario:scn + 1, entries:ff_in, exits:ff_out, inside_now:ffInside(),
+    queue_length:q.length, queue_standing:q.filter(p => p.qArrived).length, queue_in_entrance:q.filter(p => p.qArrived && p.y > 6).length, lanes_open:lanes, lanes_total:LANES_TOTAL, lane2_open:lanes >= 2, desk_waiting:deskQueue.filter(q => q.deskWait.status === 'waiting').length, desks_busy:deskBusy.filter(Boolean).length,
+    cameras_offline:Object.keys(camOff).filter(c => camOff[c]), gathering:people.filter(p => p.gather && p.state === 'gather').length,
+    situation:sit, capacity:capLimit, entry_paused:entryPaused, waiting_outside:waitingOutside });
+}
+
+// ════════════ Main loop ════════════
+restart();
+let last = performance.now(), panelT = 0, camT = 0, heatT = 0;
+function simStep(nowMs) {        // one simulation step: shoppers move, cameras capture, the live feed is sent
+  const dt = Math.max(0, Math.min(0.05, (nowMs - last) / 1000)); last = nowMs;
+  for (let i = 0; i < (ff ? 4 : 1); i++) { update(dt); capture(dt); sendStatus(dt); }
+  if (moveAnim) { moveAnim.t += dt / 1.6; if (moveAnim.t >= 1) finishMove(); }
+  return dt;
+}
+// Keep simulating while this tab is in the background, so the dashboard in another tab keeps getting data.
+// Browsers pause or slow requestAnimationFrame in background tabs, but a small worker's timer keeps ticking every 50 ms.
+// When the drawing loop has not run for 250 ms we only simulate (no drawing); drawing resumes when the tab is shown again.
+let lastFrameAt = 0;
+function backgroundTick() {
+  const now = performance.now();
+  if (!document.hidden && now - lastFrameAt < 250) return;        // the normal drawing loop is running, nothing to do
+  for (let n = 0; now - last > 60 && n < 40; n++) simStep(last + 50);   // catch up in 50 ms steps if ticks arrived late
+  simStep(now);
+}
+try {
+  const tickWorker = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 50);'], { type:'text/javascript' })));
+  tickWorker.onmessage = backgroundTick;
+} catch (e) { setInterval(backgroundTick, 50); }   // fallback if workers are blocked
+document.addEventListener('visibilitychange', () => { if (!document.hidden) last = performance.now(); });
+function frame(nowMs) {
+  if (document.hidden) { requestAnimationFrame(frame); return; }
+  lastFrameAt = performance.now();
+  const dt = simStep(nowMs);
+  const counts = Object.fromEntries(ZONES.map(z => [z.id, people.filter(p => p.alpha > 0.5 && zoneAt(p.x, p.y) === z).length]));
+  drawScene(counts, nowMs / 1000);
+  camT -= dt; if (camT <= 0) { drawCams(nowMs / 1000); drawDoorCams(nowMs / 1000); camT = 1 / 30; }   // small cameras at 30 fps
+  heatT -= dt; if (heatOn && heatT <= 0) { refreshHeat(); heatT = 0.5; }
+  panelT -= dt; if (panelT <= 0) { if (mode === 'analysis') renderPanel(); else renderLive(counts); updateHeader(); panelT = mode === 'live' ? 0.25 : 0.4; }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

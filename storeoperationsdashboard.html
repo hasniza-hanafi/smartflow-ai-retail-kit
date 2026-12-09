@@ -1,0 +1,1249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SmartFlow AI · Store Operations Dashboard</title>
+  <!-- Figtree: free Google font, rounded geometric like the U Mobile brand type; same as the camera demo -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <!-- Chart.js for the queue trend -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <!-- Component 2 (processing) and component 3 (alerts): keep these files in the same folder as this page -->
+  <script src="processing.js"></script>
+  <script src="alerts.js"></script>
+  <style>
+    /* Direction: U Mobile consumer-telco look, same as the camera demo: warm grey page, white cards, one orange.
+       Orange marks the active choice and the one primary action; red, amber and green are kept for alert status only. */
+    :root {
+      --orange: #FF6A00; --orange-hover: #FF7E22; --orange-ink: #B34700; --orange-tint: #FFF3EA;
+      --bg-body: #F5F5F7; --bg-dashboard: transparent; --bg-card: #FFFFFF; --bg-card-alt: #F5F5F7;
+      --bg-floor: #F7F7F9; --bg-replay: #FFFFFF; --bg-replay-value: #1F1F1F;
+      --bg-alert: #FFF5F5; --bg-alert-reco: #FFFFFF; --bg-ok: #F2FAF5; --bg-history-item: #F5F5F7;
+      --text-primary: #1F1F1F; --text-secondary: #5E5E63; --text-muted: #6E6E73; --text-replay-label: #5E5E63;
+      --border-light: #E6E6EA; --border-card: #E6E6EA; --border-floor: #E1E1E6; --border-alert: #F3C7C7; --border-reco: #F3C7C7; --border-ok: #CDE9D6;
+      --shadow-card: none;
+      --zone-fill: #FFFFFF; --zone-stroke: #D6D6DC; --zone-name: #1F1F1F; --zone-spill: rgba(211,47,47,.10);
+      --lane-stroke: #FF6A00; --wait-stroke: #2563EB; --wall: #8A8A90;
+      --dot-walk: #8A8A90; --dot-queue: #FF6A00; --dot-spill: #D32F2F; --dot-wait: #2563EB; --dot-desk: #13804B; --dot-ring: #FFFFFF; --dot-gather: #B45309; --offline-fill: rgba(110,110,117,.22); --offline-ink: #4B4B52;
+      --badge-live-bg: #E6F4EC; --badge-live-text: #13804B; --badge-live-dot: #13804B;
+      --badge-wait-bg: #FFF4E0; --badge-wait-text: #8A5A00; --badge-wait-dot: #D48A00;
+      --btn-quiet-bg: #FFFFFF; --btn-quiet-text: #1F1F1F;
+      --chart-grid: #ECECF0; --chart-tick: #5E5E63;
+      --tag-bg: #EDEDF0; --tag-text: #3A3A3F; --tag-alert-bg: #FDE4E4; --tag-alert-text: #A61B1B; --tag-ok-bg: #E2F3E8; --tag-ok-text: #13693E; --tag-action-bg: #FFF3EA; --tag-action-text: #B34700;
+      --alert-border-left: #D32F2F; --warn-border-left: #D48A00; --ok-border-left: #13804B;
+      --alert-title: #A61B1B; --warn-title: #8A5A00; --ok-title: #13693E; --alert-message: #1F1F1F; --alert-reco-text: #1F1F1F;
+      --seg-bg: #FFFFFF; --seg-text: #5E5E63; --seg-on: #1F1F1F;
+      --kpi-good: #13804B; --kpi-bad: #A61B1B; --scrollbar-thumb: #CFCFD4; --focus: #1F1F1F;
+    }
+    [data-theme="dark"] {
+      --orange-ink: #FF9A4D; --orange-tint: #3A2416;
+      --bg-body: #141416; --bg-card: #1F1F22; --bg-card-alt: #2A2A2E;
+      --bg-floor: #1A1A1D; --bg-replay: #1F1F22; --bg-replay-value: #F2F2F2;
+      --bg-alert: #2A1B1B; --bg-alert-reco: #1F1F22; --bg-ok: #172219; --bg-history-item: #2A2A2E;
+      --text-primary: #F2F2F2; --text-secondary: #B4B4BA; --text-muted: #A0A0A6; --text-replay-label: #B4B4BA;
+      --border-light: #2F2F34; --border-card: #2F2F34; --border-floor: #333338; --border-alert: #5A2A2A; --border-reco: #5A2A2A; --border-ok: #23452F;
+      --zone-fill: #222226; --zone-stroke: #3A3A40; --zone-name: #F2F2F2; --zone-spill: rgba(239,83,80,.18);
+      --wall: #6E6E75; --dot-walk: #A0A0A6; --dot-spill: #EF5350; --dot-wait: #5B8DEF; --dot-desk: #3DBB7A; --dot-ring: #1A1A1D; --dot-gather: #F59E0B; --offline-fill: rgba(160,160,166,.18); --offline-ink: #C9C9CF;
+      --badge-live-bg: #173323; --badge-live-text: #5FD394; --badge-live-dot: #5FD394; --badge-wait-bg: #3A2C0C; --badge-wait-text: #F5C25B;
+      --btn-quiet-bg: #2A2A2E; --btn-quiet-text: #F2F2F2;
+      --chart-grid: #2F2F34; --chart-tick: #B4B4BA;
+      --tag-bg: #2F2F34; --tag-text: #D0D0D5; --tag-alert-bg: #4A2020; --tag-alert-text: #FF9C9C; --tag-ok-bg: #173323; --tag-ok-text: #5FD394; --tag-action-bg: #3A2416; --tag-action-text: #FF9A4D;
+      --alert-title: #FF8A80; --warn-title: #F5C25B; --ok-title: #5FD394; --alert-message: #F2F2F2; --alert-reco-text: #F2F2F2;
+      --seg-bg: #1F1F22; --seg-text: #B4B4BA; --seg-on: #F2F2F2;
+      --kpi-good: #5FD394; --kpi-bad: #FF8A80; --scrollbar-thumb: #44444A; --focus: #F2F2F2;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; font-family: Figtree, Arial, sans-serif; }
+    body { background: var(--bg-body); min-height: 100vh; padding: 16px 20px; color: var(--text-primary); }
+    .dashboard { max-width: 1440px; margin: 0 auto; }
+    button { font-family: inherit; cursor: pointer; }
+    button:disabled { cursor: not-allowed; }
+    button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+    /* ---------- top bar: white strip like the site header ---------- */
+    .top-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 12px;
+      background: var(--bg-card); border: 1px solid var(--border-light); border-radius: 8px; padding: 10px 16px; }
+    h1 { font-size: 1.35rem; font-weight: 800; color: var(--text-primary); letter-spacing: -.01em; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    h1 .brand { font-size: 1.35rem; font-weight: 800; }
+    h1 .brand em { font-style: normal; color: #E85D00; }
+    h1 .sep { width: 1px; height: 22px; background: var(--border-light); }
+    h1 .page { font-weight: 700; color: var(--text-primary); }
+    .conn { font-size: .78rem; font-weight: 700; padding: 4px 10px; border-radius: 6px; display: inline-flex; align-items: center; gap: 6px; }
+    .conn::before { content: ""; width: 8px; height: 8px; border-radius: 50%; }
+    .conn.live { background: var(--badge-live-bg); color: var(--badge-live-text); }
+    .conn.live::before { background: var(--badge-live-dot); }
+    .conn.wait { background: var(--badge-wait-bg); color: var(--badge-wait-text); }
+    .conn.wait::before { background: var(--badge-wait-dot); }
+    .conn.replay { background: var(--text-primary); color: var(--bg-card); }
+    .conn.replay::before { background: var(--bg-card); }
+    .top-controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    /* segmented controls: active = bold text + short orange bar (the identity motif shared with the camera demo) */
+    .seg { display: flex; background: var(--bg-card-alt); border-radius: 8px; padding: 3px; gap: 2px; align-items: center; }
+    .seg .seg-label { font-size: .75rem; font-weight: 700; color: var(--text-secondary); padding: 0 6px 0 8px; }
+    .seg button { position: relative; border: none; background: transparent; padding: 7px 12px 9px; min-height: 36px; border-radius: 6px; font-size: .82rem; font-weight: 600; color: var(--seg-text); transition: background-color .15s, color .15s; }
+    .seg button:hover { color: var(--seg-on); background: var(--seg-bg); }
+    .seg button.active { background: var(--seg-bg); color: var(--seg-on); font-weight: 800; }
+    .seg button.active::after { content: ""; position: absolute; left: 28%; right: 28%; bottom: 2px; height: 3px; border-radius: 3px; background: var(--orange); }
+    /* scenario 2 and 3 dropdowns: the button says which situation is picked, the menu lists all of them */
+    .dd { position: relative; }
+    .dd-sit { font-weight: 700; }
+    .dd-caret { margin-left: 6px; font-size: .7rem; }
+    .dd-menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 40; min-width: 230px; list-style: none; margin: 0; padding: 4px;
+      background: var(--bg-card); border: 1px solid var(--border-light); border-radius: 8px; box-shadow: 0 10px 28px rgba(0,0,0,.16); }
+    .dd-menu[hidden] { display: none; }
+    .dd-menu li button { display: flex; width: 100%; align-items: center; gap: 8px; text-align: left; border: none; background: transparent; color: var(--text-primary);
+      font-size: .86rem; font-weight: 600; padding: 9px 10px; min-height: 40px; border-radius: 6px; }
+    .dd-menu li button:hover, .dd-menu li button:focus-visible { background: var(--bg-card-alt); }
+    .dd-menu li button[aria-selected="true"] { font-weight: 800; }
+    .dd-menu li button[aria-selected="true"]::before { content: ""; width: 4px; height: 18px; border-radius: 3px; background: var(--orange); }
+    .dd-menu li button small { margin-left: auto; font-size: .74rem; font-weight: 600; color: var(--text-muted); }
+    /* the one primary action in the header: same pill as the site's buy buttons, dark text on orange for contrast */
+    .btn-lane { border: 1px solid var(--orange); background: var(--orange); color: #1F1F1F; font-weight: 800; font-size: .86rem; padding: 8px 16px; min-height: 40px; border-radius: 25px; transition: background-color .15s; }
+    .btn-lane:hover { background: var(--orange-hover); }
+    .btn-lane.on { background: var(--bg-card); color: var(--text-primary); border-color: var(--text-primary); }
+    .btn-lane.on:hover { background: var(--bg-card-alt); }
+    .btn-lane:disabled { opacity: .45; }
+    /* +1 / -1 counter: +1 is the primary action (orange), -1 the quiet one; the count between them says how many are open */
+    .lane-ctl { display: flex; align-items: center; gap: 6px; }
+    .lane-ctl .lane-n { font-size: .82rem; font-weight: 700; color: var(--text-secondary); min-width: 74px; text-align: center; font-variant-numeric: tabular-nums; }
+    .btn-lane.minus { background: var(--bg-card); color: var(--text-primary); border-color: var(--text-primary); }
+    .btn-lane.minus:hover { background: var(--bg-card-alt); }
+
+    /* ---------- KPI row ---------- */
+    .kpi-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-bottom: 14px; }
+    .kpi-card { background: var(--bg-card); border-radius: 8px; padding: 12px 16px; border: 1px solid var(--border-light); }
+    .kpi-label { font-size: .82rem; font-weight: 700; color: var(--text-secondary); margin-bottom: 4px; }
+    .kpi-value { font-size: 2rem; font-weight: 800; line-height: 1.1; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+    .kpi-unit { font-size: .9rem; font-weight: 600; color: var(--text-muted); margin-left: 4px; }
+    .kpi-sub { font-size: .8rem; margin-top: 4px; color: var(--text-secondary); font-weight: 600; }
+    .kpi-sub.bad { color: var(--kpi-bad); font-weight: 800; }
+    .kpi-sub.good { color: var(--kpi-good); }
+    .kpi-card.warn { border-color: #F59E0B; box-shadow: inset 4px 0 0 #F59E0B; }
+    .kpi-card.bad { border-color: var(--kpi-bad); box-shadow: inset 4px 0 0 var(--kpi-bad); }
+    .kpi-card.bad .kpi-value { color: var(--kpi-bad); }
+    .cap { display: inline-flex; align-items: center; gap: 4px; font-size: .78rem; color: var(--text-secondary); font-weight: 600; margin-top: 4px; }
+    .cap input { width: 58px; font: inherit; font-weight: 700; color: var(--text-primary); background: var(--bg-card); border: 1px solid var(--border-card); border-radius: 6px; padding: 2px 6px; }
+    .cap input:focus-visible { outline: 2px solid var(--orange); outline-offset: 1px; }
+
+    /* ---------- main grid ---------- */
+    .main-grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; margin-bottom: 14px; }
+    .card { background: var(--bg-card); border-radius: 8px; padding: 14px 16px; border: 1px solid var(--border-card); }
+    .card-header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; gap: 10px; }
+    .card-header h2 { font-size: 1.05rem; font-weight: 800; color: var(--text-primary); }
+    .card-note { font-size: .78rem; color: var(--text-muted); font-weight: 500; }
+    .floor-wrap { position: relative; background: var(--bg-floor); border-radius: 6px; border: 1px solid var(--border-floor); overflow: hidden; }
+    .floor-wrap svg { display: block; width: 100%; height: auto; }
+    .floor-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 30px;
+      background: color-mix(in srgb, var(--bg-floor) 88%, transparent); color: var(--text-primary); font-size: .95rem; font-weight: 500; line-height: 1.5; }
+    .floor-overlay[hidden] { display: none; }
+    .floor-overlay b { display: block; font-size: 1.05rem; font-weight: 800; margin-bottom: 4px; }
+    .legend { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 14px; font-size: .78rem; color: var(--text-secondary); font-weight: 600; }
+    .legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .legend i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+    .legend i.staff-key { border-radius: 3px; background: #94A3B8; }
+    .legend i.box { border-radius: 2px; background: transparent; border: 2px dashed; width: 14px; height: 10px; }
+    .right-col { display: flex; flex-direction: column; gap: 14px; }
+    .chart-container { height: 170px; position: relative; }
+
+    /* ---------- alert card: the focal point. Left edge colour = alert severity (a real state) ---------- */
+    .alert-card { border-radius: 8px; padding: 16px 18px; display: flex; flex-direction: column; border: 1px solid var(--border-alert);
+      border-left: 6px solid var(--alert-border-left); background: var(--bg-alert); transition: background-color .3s ease; }
+    .alert-card.warn { border-left-color: var(--warn-border-left); }
+    .alert-card.ok { background: var(--bg-ok); border-color: var(--border-ok); border-left-color: var(--ok-border-left); }
+    .alert-title { display: flex; align-items: center; gap: 8px; font-weight: 800; color: var(--alert-title); font-size: 1rem; margin-bottom: 6px; }
+    .alert-card.warn .alert-title { color: var(--warn-title); }
+    .alert-card.ok .alert-title { color: var(--ok-title); }
+    .alert-time { margin-left: auto; font-size: .78rem; font-weight: 700; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+    .alert-message { font-size: 1rem; font-weight: 500; color: var(--alert-message); line-height: 1.45; margin-bottom: 12px; }
+    .alert-recommendation { background: var(--bg-alert-reco); padding: 10px 12px; border-radius: 6px; font-size: .9rem; color: var(--alert-reco-text);
+      margin-bottom: 12px; border: 1px solid var(--border-reco); font-weight: 700; }
+    .alert-recommendation[hidden], .alert-actions[hidden] { display: none; }
+    .alert-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .alert-status { font-size: .85rem; color: var(--text-secondary); font-weight: 600; }
+    .more-alerts { font-size: .8rem; color: var(--text-secondary); margin-top: 10px; font-weight: 700; }
+    .btn-action { background: var(--orange); color: #1F1F1F; border: 1px solid var(--orange); padding: 9px 18px; border-radius: 25px; font-weight: 800; font-size: .9rem; transition: background-color .15s ease; min-height: 40px; }
+    .btn-action:hover { background: var(--orange-hover); }
+    .btn-quiet { background: var(--btn-quiet-bg); color: var(--btn-quiet-text); border: 1px solid #CFCFD4; padding: 9px 16px; border-radius: 8px; font-weight: 700; font-size: .86rem; min-height: 40px; }
+    .btn-quiet:hover { border-color: var(--text-primary); }
+    .btn-action[hidden], .btn-quiet[hidden] { display: none; }
+
+    /* ---------- bottom ---------- */
+    .bottom-grid { display: grid; grid-template-columns: 1fr 1.2fr; gap: 14px; }
+    /* anonymous zone cameras */
+    .zcams-card { margin-bottom: 14px; }
+    .zcams { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
+    .zcams canvas { width: 100%; aspect-ratio: 16 / 10; display: block; border-radius: 6px; background: #1A1D23; }
+    /* click a camera to see it big; × or Esc or a click outside closes it (same as the camera demo) */
+    .zc { position: relative; cursor: zoom-in; border-radius: 6px; }
+    .zc:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+    .zoom-back { position: fixed; inset: 0; background: rgba(15,15,18,.82); z-index: 50; }
+    .zoom-back[hidden], .seg[hidden] { display: none; }
+    .zc.zoomed { position: fixed; z-index: 51; left: 50%; top: 50%; transform: translate(-50%, -50%); cursor: default;
+      width: min(calc(100vw - 56px), calc((100vh - 56px) * 1.6)); box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+    .zc.zoomed canvas { border-radius: 8px; }
+    .zoom-x { position: absolute; top: -16px; right: -16px; z-index: 2; width: 40px; height: 40px; border-radius: 50%; border: 2px solid #1F1F1F;
+      background: #fff; color: #1F1F1F; font-size: 24px; line-height: 34px; font-weight: 700; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+    .zoom-x:hover { background: #F5F5F7; }
+    .zoom-x:focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
+    .access-note { font-size: .78rem; font-weight: 700; padding: 3px 8px; border-radius: 6px; }
+    .access-note.open { background: var(--badge-live-bg); color: var(--badge-live-text); }
+    @media (max-width: 1100px) { .zcams { grid-template-columns: repeat(4, 1fr); } }
+    @media (max-width: 700px) { .zcams { grid-template-columns: repeat(2, 1fr); } .zcams-card .card-header { flex-direction: column; align-items: flex-start; } }
+    .history-list { display: flex; flex-direction: column; gap: 6px; max-height: 230px; overflow-y: auto; padding-right: 6px; }
+    .history-list::-webkit-scrollbar { width: 5px; }
+    .history-list::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 10px; }
+    .history-item { display: flex; align-items: center; gap: 12px; font-size: .86rem; padding: 7px 10px; background: var(--bg-history-item); border-radius: 6px; }
+    .history-time { font-weight: 700; color: var(--text-secondary); min-width: 62px; font-size: .78rem; font-variant-numeric: tabular-nums; }
+    .history-desc { color: var(--text-primary); font-weight: 500; flex: 1; }
+    .history-empty { font-size: .88rem; color: var(--text-muted); padding: 10px 2px; }
+    .tag { background: var(--tag-bg); padding: 2px 8px; border-radius: 4px; font-size: .74rem; font-weight: 700; color: var(--tag-text); white-space: nowrap; }
+    .tag.alert { background: var(--tag-alert-bg); color: var(--tag-alert-text); }
+    .tag.ok { background: var(--tag-ok-bg); color: var(--tag-ok-text); }
+    .tag.action { background: var(--tag-action-bg); color: var(--tag-action-text); }
+    .replay-panel { background: var(--bg-replay); color: var(--bg-replay-value); border: 1px solid var(--border-card); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 14px; }
+    .replay-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .replay-head h2 { font-size: 1.05rem; font-weight: 800; }
+    .replay-head small { display: block; font-size: .8rem; color: var(--text-replay-label); font-weight: 500; margin-top: 2px; }
+    .replay-info { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .replay-info > div { background: var(--bg-card-alt); border-radius: 6px; padding: 8px 10px; }
+    .replay-label { font-size: .78rem; color: var(--text-replay-label); font-weight: 600; display: block; }
+    .replay-value { font-size: 1.2rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .replay-btn { background: var(--btn-quiet-bg); border: 1px solid #CFCFD4; border-radius: 8px; padding: 9px 16px; color: var(--text-primary); font-weight: 700; font-size: .88rem; white-space: nowrap; min-height: 40px; }
+    .replay-btn:hover { border-color: var(--text-primary); }
+    .replay-btn:disabled { opacity: .45; }
+    .foot { margin-top: 12px; font-size: .78rem; color: var(--text-muted); text-align: center; }
+    @media (max-width: 1100px) { .kpi-grid { grid-template-columns: repeat(3, 1fr); } .main-grid, .bottom-grid { grid-template-columns: 1fr; } }
+    @media (max-width: 700px) { body { padding: 8px; } .kpi-grid { grid-template-columns: repeat(2, 1fr); } .replay-info { grid-template-columns: repeat(2, 1fr); } .seg { flex-wrap: wrap; } }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+  </style>
+</head>
+<body>
+<div class="dashboard">
+  <!-- TOP BAR -->
+  <div class="top-bar">
+    <h1>
+      <span class="brand">Smart<em>Flow</em> AI</span>
+      <span class="sep" aria-hidden="true"></span>
+      <span class="page" data-i18n="title">Store Operations Dashboard</span>
+      <span class="conn wait" id="conn" role="status" aria-live="polite">Waiting for camera feed</span>    </h1>
+    <div class="top-controls">
+      <div class="seg" role="group" aria-label="Camera demo scenario">
+        <span class="seg-label" data-i18n="scenario">Scenario</span>
+        <button data-scn="1" data-i18n="scn1">1 Observe flow</button>
+        <!-- 2 and 3: pick which situation to spot or respond to; the list is built from SITUATIONS in the script -->
+        <div class="dd" data-n="2">
+          <button class="dd-btn" data-scn="2" aria-haspopup="listbox" aria-expanded="false"><span data-i18n="scnSpot">2 Spot</span> · <span class="dd-sit"></span><span class="dd-caret" aria-hidden="true">▾</span></button>
+          <ul class="dd-menu" role="listbox" hidden></ul>
+        </div>
+        <button data-scn="3" data-i18n="scnRespondQ">3 Respond (queue spillover)</button>
+      </div>
+      <div class="lane-ctl" role="group" aria-label="Checkout counters">
+        <button class="btn-lane minus" id="laneMinus" data-i18n="laneMinus" disabled>−1 counter</button>
+        <span class="lane-n" id="laneN" aria-live="polite">1 of 4 open</span>
+        <button class="btn-lane" id="lanePlus" data-i18n="lanePlus" disabled>+1 counter</button>
+      </div>
+      <div class="seg" id="langToggle" role="group" aria-label="Language">
+        <button data-lang="en" class="active">EN</button>
+        <button data-lang="ms">MS</button>
+      </div>
+      <div class="seg" id="themeToggle" role="group" aria-label="Theme">
+        <button data-theme="light" class="active" data-i18n="light">Light</button>
+        <button data-theme="dark" data-i18n="dark">Dark</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- KPI row -->
+  <div class="kpi-grid">
+    <div class="kpi-card"><div class="kpi-label" data-i18n="kIn">Walked in</div><div class="kpi-value" id="kIn">–</div><div class="kpi-sub" id="kInSub">&nbsp;</div></div>
+    <div class="kpi-card" id="kInsideCard"><div class="kpi-label" data-i18n="kInside">Inside now</div><div class="kpi-value" id="kInside">–</div><div class="kpi-sub" id="kInsideSub">&nbsp;</div>
+      <label class="cap"><span data-i18n="capLabel">Store capacity</span> <input id="capInput" type="number" min="1" max="500" step="1" value="50" aria-describedby="kInsideSub"></label></div>
+    <div class="kpi-card"><div class="kpi-label" data-i18n="kQueue">Checkout line</div><div class="kpi-value" id="kQueue">–</div><div class="kpi-sub" id="kQueueSub">&nbsp;</div></div>
+    <div class="kpi-card"><div class="kpi-label" data-i18n="kEnt">Line in Entrance</div><div class="kpi-value" id="kEnt">–</div><div class="kpi-sub" id="kEntSub">&nbsp;</div></div>
+    <div class="kpi-card"><div class="kpi-label" data-i18n="kDesk">Desk waiting</div><div class="kpi-value" id="kDesk">–</div><div class="kpi-sub" id="kDeskSub">&nbsp;</div></div>
+  </div>
+
+  <!-- floor plan + right column -->
+  <div class="main-grid">
+    <div class="card">
+      <div class="card-header">
+        <h2 data-i18n="floorTitle">Floor plan · live</h2>
+        <span class="card-note" data-i18n="floorNote">Top view · 20 m × 14 m · entrance at the bottom</span>
+      </div>
+      <div class="floor-wrap">
+        <svg id="floor" viewBox="0 0 800 600" role="img" aria-label="Live floor plan of the store with people and zones"></svg>
+        <div class="floor-overlay" id="floorOverlay"><div><b data-i18n="waitTitle">Waiting for the camera feed</b><span data-i18n="waitText">Open smartflow-footfall.html in another tab from the same folder or website. This dashboard updates as soon as the cameras send data.</span></div></div>
+      </div>
+      <div class="legend">
+        <span><i style="background:var(--dot-walk)"></i><span data-i18n="lgWalk">Shopper</span></span>
+        <span><i style="background:var(--dot-queue)"></i><span data-i18n="lgQueue">In checkout line</span></span>
+        <span><i style="background:var(--dot-spill)"></i><span data-i18n="lgSpill">Line in Entrance</span></span>
+        <span><i style="background:var(--dot-wait)"></i><span data-i18n="lgWait">Waiting for a desk</span></span>
+        <span><i style="background:var(--dot-desk)"></i><span data-i18n="lgDesk">At a desk</span></span>
+        <span><i style="background:var(--dot-gather)"></i><span data-i18n="lgGather">Group in a walkway</span></span>
+        <span><i class="staff-key"></i><span data-i18n="lgStaff">Staff</span></span>
+        <span><i class="box" style="border-color:var(--offline-ink)"></i><span data-i18n="lgOffline">Camera offline</span></span>
+        <span><i class="box" style="border-color:var(--lane-stroke)"></i><span data-i18n="lgLane">Checkout line area</span></span>
+      </div>
+    </div>
+
+    <div class="right-col">
+      <div class="card">
+        <div class="card-header">
+          <h2 data-i18n="chartTitle">Checkout line · last 2 minutes</h2>
+          <span class="card-note" data-i18n="chartUnit">people</span>
+        </div>
+        <div class="chart-container"><canvas id="queueChart" aria-label="Checkout line length over the last 2 minutes" role="img"></canvas></div>
+      </div>
+
+      <div class="alert-card ok" id="alertCard" role="region" aria-live="polite" aria-label="Active alert">
+        <div class="alert-title"><span aria-hidden="true" id="alertIcon">✓</span><span id="alertTitle">All clear</span><span class="alert-time" id="alertTime"></span></div>
+        <div class="alert-message" id="alertMessage">No active alerts. Watching the checkout line and the desks.</div>
+        <div class="alert-recommendation" id="alertReco" hidden></div>
+        <div class="alert-actions" id="alertActions" hidden>
+          <button class="btn-action" id="btnAction"></button>
+          <button class="btn-quiet" id="btnAck" data-i18n="ack">Acknowledge</button>
+          <span class="alert-status" id="alertStatus"></span>
+        </div>
+        <div class="more-alerts" id="moreAlerts" hidden></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- anonymous zone camera views: dots only, so any staff member may see them -->
+  <div class="card zcams-card">
+    <div class="card-header">
+      <h2 data-i18n="zcTitle">Zone cameras · anonymous view</h2>
+      <span class="card-note" data-i18n="zcHint">Click a camera to enlarge</span>
+      <span class="access-note open" data-i18n="zcNote">Safe for all staff: people shown as dots only, no faces or video</span>
+    </div>
+    <div class="zcams" id="zcams"></div>
+  </div>
+
+  <!-- event history + replay -->
+  <div class="bottom-grid">
+    <div class="card">
+      <div class="card-header"><h2 data-i18n="historyTitle">Event history</h2><span class="card-note" data-i18n="historyNote">Newest first · camera clock</span></div>
+      <div class="history-list" id="historyList"></div>
+    </div>
+    <div class="replay-panel">
+      <div class="replay-head">
+        <div><h2 data-i18n="replayTitle">Last queue spill</h2><small id="replaySub" data-i18n="replayNone">No queue spill recorded yet. Load scenario 2 to see one.</small></div>
+        <button class="replay-btn" id="replayBtn" disabled><span aria-hidden="true">⟲</span> <span data-i18n="replayBtn">Replay spill</span></button>
+      </div>
+      <div class="replay-info">
+        <div><span class="replay-label" data-i18n="rStart">Spill started</span><span class="replay-value" id="rStart">–</span></div>
+        <div><span class="replay-label" data-i18n="rPeakQ">Peak line</span><span class="replay-value" id="rPeakQ">–</span></div>
+        <div><span class="replay-label" data-i18n="rPeakE">Peak in Entrance</span><span class="replay-value" id="rPeakE">–</span></div>
+        <div><span class="replay-label" data-i18n="rDetect">Alert raised after</span><span class="replay-value" id="rDetect">–</span></div>
+        <div><span class="replay-label" data-i18n="rDecide">Operator decided in</span><span class="replay-value" id="rDecide">–</span></div>
+        <div><span class="replay-label" data-i18n="rClear">Cleared after action</span><span class="replay-value" id="rClear">–</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="foot" data-i18n="foot">All data is simulated. Times follow the camera demo's clock, which runs 4x faster in fast-forward.</div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ════════════════════════════════════════════════════════════════════
+     1. TEXT (EN / MS)
+     ════════════════════════════════════════════════════════════════════ */
+  const T = {
+    en: {
+      title: 'Store Operations Dashboard', scenario: 'Scenario', scn1: '1 Observe flow', scn2: '2 Spot a queue', scn3: '3 Respond', scnSpot: '2 Spot', scnRespond: '3 Respond', scnRespondQ: '3 Respond (queue spillover)',
+      sit_queue: 'Queue spillover', sit_capacity: 'Store over capacity', sit_aisle: 'Crowd blocks aisle', sit_camera: 'Camera offline',
+      act_pause_entry: 'Pause entry', by_operator: 'operator', by_supervisor: 'supervisor', by_door_staff: 'door staff',
+      hint_queue: 'Press Acknowledge to send a cashier to open the next counter.', hint_capacity: 'Press Acknowledge to send a staff member to the front door to control entry.', hint_aisle: 'Press Acknowledge to send a floor staff member to help.', hint_camera: 'Press Acknowledge to send IT to fix the camera.',
+      st_staff: 'Acknowledged at {time}. A staff member is on the way.',
+      ev_cashier_sent: 'Cashier on the way to open Lane {n}', ev_door_sent: 'Door staff on the way to the front door', ev_floor_sent: 'Floor staff on the way to the main aisle', ev_door_control: 'Door staff in place: controlling entry at the front door',
+      ev_entry_paused: 'Door staff: entry paused at the front door ({by})', ev_entry_resumed: 'Door staff: entry resumed, below 90% of capacity',
+      ev_staff_sent: 'Supervisor: floor staff sent to the main aisle', ev_group_guided: 'Floor staff: group guided aside, walkway clear',
+      ev_it_alerted: 'IT on the way to fix {cam}', ev_camera_online: '{cam} back online', reco_capacity_paused: 'Entry is paused at the front door. It reopens by itself once people inside drop below 90% of capacity.', light: 'Light', dark: 'Dark',
+      laneOpen: 'Open 2nd counter', laneClose: 'Close 2nd counter', ev_manual_lane: 'Operator: {act} from the dashboard',
+      lanePlus: '+1 counter', laneMinus: '−1 counter', laneN: '{n} of {t} open', kQueueLanes: '{n} of {t} counters open',
+      lane3: 'Lane 3', lane4: 'Lane 4', zc_door_front: 'Front door · overhead', zc_door_exit: 'Exit door · overhead', zcCount: 'count line',
+      reco_open_lane: 'Recommendation: open checkout Lane {next} now ({open} of {total} open).',
+      reco_ready_lane: 'Recommendation: get Lane {next} ready to open ({open} of {total} open).',
+      reco_all_open: 'All {total} counters are open and the line still reaches the door. Send a staff member to manage the line and keep the doorway clear.',
+      act_open_lane: 'Open Lane {next}',
+      ev_lane_opened: 'Till system: Lane {n} opened · {o} of {t} open', ev_lane_closed: 'Till system: Lane {n} closed · {o} of {t} open',
+      connLive: 'Live · camera feed', connWait: 'Waiting for camera feed', connReplay: 'Replay',
+      kIn: 'Walked in', kInside: 'Inside now', kQueue: 'Checkout line', kEnt: 'Line in Entrance', kDesk: 'Desk waiting',
+      zcTitle: 'Zone cameras · anonymous view', zcNote: 'Safe for all staff: people shown as dots only, no faces or video',
+      zcPeople: '{n} in view', zcHint: 'Click a camera to enlarge', zcTagFront: 'FRONT DOOR · IN / OUT', zcTagExit: 'EXIT DOOR · OUT', zcFoot: 'Anonymised · dots only · no faces stored',
+      kInSub: '{n} walked out', kInsideSub: 'people the cameras see now', kQueueLane2Open: 'Lane 2 open', kQueueLane2Closed: 'Lane 2 closed',
+      kEntOk: 'walkway clear', kEntBad: 'blocking the walkway', kDeskSub: '{b} of 2 desks busy · longest {l}',
+      floorTitle: 'Floor plan · live', floorNote: 'Top view · 20 m × 14 m · entrance at the bottom',
+      waitTitle: 'Waiting for the camera feed', waitText: 'Open smartflow-footfall.html in another tab from the same folder or website. This dashboard updates as soon as the cameras send data.',
+      lgWalk: 'Shopper', lgQueue: 'In checkout line', lgSpill: 'Line in Entrance', lgWait: 'Waiting for a desk', lgDesk: 'At a desk', lgLane: 'Checkout line area',
+      zone_entrance: 'Entrance', zone_device: 'Device Zone', zone_access: 'Accessories', zone_consult: 'Consultation', zone_checkout: 'Checkout',
+      lane1: 'Lane 1', lane2: 'Lane 2', waitArea: 'Desk waiting area', door: 'Front door', exitDoor: 'Exit',
+      chartTitle: 'Checkout line · last 2 minutes', chartUnit: 'people', sInLine: 'In line', sInEnt: 'In Entrance',
+      allClearTitle: 'All clear', allClearMsg: 'No active alerts. Watching the checkout line and the desks.',
+      resolvedTitle: 'Resolved', resolvedMsg: '{what} cleared at {time}, {d} after the alert.',
+      queue_spill_title: 'Queue spill · line in the Entrance',
+      queue_spill_msg: '{q} people in the checkout line. {n} are standing in the Entrance and blocking the walkway (normal: fewer than 6 in line).',
+      queue_building_title: 'Checkout line building',
+      queue_building_msg: '{q} people in the checkout line and growing (normal: fewer than 6).',
+      desk_busy_title: 'Desks overloaded',
+      desk_busy_msg: '{w} customers waiting for a consultation desk. Longest wait so far: {l}.',
+      reco_open_lane2: 'Recommendation: open checkout Lane 2 now.',
+      reco_ready_lane2: 'Recommendation: get Lane 2 ready to open.',
+      reco_guide_line: 'Recommendation: every counter is already open. Send a staff member to guide the line away from the doorway.',
+      reco_desk_help: 'Recommendation: ask a floor staff member to help at the desks or take quick requests.',
+      act_open_lane2: 'Open 2nd counter', ack: 'Acknowledge',
+      st_sent: 'Sent at {time}. Waiting for the line to clear.', st_ack: 'Acknowledged at {time}.',
+      more: '+{n} more active alert(s)',
+      alertNames: { queue_spill: 'Queue spill', queue_building: 'Line building', desk_busy: 'Desks overloaded', walkway_blocked: 'Walkway blocked', camera_offline: 'Camera offline', capacity_near: 'Near capacity', capacity_over: 'Over capacity' },
+      historyTitle: 'Event history', historyNote: 'Newest first · camera clock', historyEmpty: 'No events yet.',
+      ev_raised: 'Alert: {name} · {q} in line, {n} in Entrance', ev_raised_desk: 'Alert: {name} · {w} waiting',
+      ev_action: 'Operator: {act} ({s} s after the alert)', ev_ack: 'Operator acknowledged: {name}',
+      ev_resolved: 'Resolved: {name} · lasted {d}', ev_lane2_opened: 'Till system: Lane 2 opened', ev_lane2_closed: 'Till system: Lane 2 closed',
+      ev_scenario: 'Camera demo restarted · {s}', ev_connected: 'Camera feed connected', ev_lost: 'Camera feed lost',
+      tag_alert: 'alert', tag_action: 'action', tag_resolved: 'resolved', tag_store: 'store', tag_system: 'system',
+      replayTitle: 'Last queue spill', replayNone: 'No queue spill recorded yet. Load scenario 2 to see one.', replayHas: 'Recorded {from} to {to} · replay plays it back at 4x',
+      replayOngoing: 'Spill still going · replay shows it so far', replayPlaying: 'Replaying… {t}',
+      replayBtn: 'Replay spill', replayStop: 'Stop replay', rStart: 'Spill started', rPeakQ: 'Peak line', rPeakE: 'Peak in Entrance',
+      rDetect: 'Alert raised after', rDecide: 'Operator decided in', rClear: 'Cleared after action',
+      foot: 'All data is simulated. Times follow the camera demo’s clock, which runs 4x faster in fast-forward.',
+      people: 'people',
+      capLabel: 'Store capacity', lgGather: 'Group in a walkway', lgStaff: 'Staff', lgOffline: 'Camera offline',
+      kInsideCap: '{p}% of capacity', kInsidePaused: '{p}% · entry paused at the door', kInsidePartial: '{c} camera offline · count is a minimum',
+      walk_main_aisle: 'main aisle', walk_entrance_walk: 'entrance walkway', zoneOffline: '{cam} offline since {time}', groupOf: 'Group of {n}',
+      walkway_blocked_title: 'Walkway blocked', walkway_blocked_msg: 'A group of {size} has been standing in the {area} for {mins} s, blocking the way for other shoppers.',
+      camera_offline_title: 'Camera offline', camera_offline_msg: '{cam} ({zone}) stopped sending at {time}. This zone is not being monitored, and counts that include it are a minimum.',
+      capacity_near_title: 'Near capacity', capacity_near_msg: '{inside} people inside, {pct}% of the store capacity of {capacity}.',
+      capacity_over_title: 'Over capacity', capacity_over_msg: '{inside} people inside. The store capacity is {capacity}.',
+      reco_walkway: 'Recommendation: send a staff member to help the group or guide them aside to keep the walkway clear.',
+      reco_camera: 'Recommendation: check the camera\u2019s power and cable. Alerts for this zone are paused until it is back.',
+      reco_capacity_near: 'Recommendation: get ready to manage entry at the front door.',
+      reco_capacity_over: 'Recommendation: hold new customers at the entrance until people leave.',
+      ev_raised_walk: 'Alert: {name} · group of {size} in the {area}', ev_raised_cam: 'Alert: {name} · {cam} ({zone})', ev_raised_cap: 'Alert: {name} · {inside} inside, capacity {capacity}',
+      ev_capacity: 'Store capacity set to {n}',
+    },
+    ms: {
+      title: 'Papan Pemantauan Operasi Kedai', scenario: 'Senario', scn1: '1 Lihat aliran', scn2: '2 Kesan barisan', scn3: '3 Bertindak', scnSpot: '2 Kesan', scnRespond: '3 Bertindak', scnRespondQ: '3 Bertindak (limpahan barisan)',
+      sit_queue: 'Limpahan barisan', sit_capacity: 'Kedai melebihi kapasiti', sit_aisle: 'Orang ramai halang laluan', sit_camera: 'Kamera luar talian',
+      act_pause_entry: 'Hentikan kemasukan', by_operator: 'operator', by_supervisor: 'penyelia', by_door_staff: 'staf pintu',
+      hint_queue: 'Tekan Akui untuk menghantar juruwang membuka kaunter seterusnya.', hint_capacity: 'Tekan Akui untuk menghantar staf ke pintu depan bagi mengawal kemasukan.', hint_aisle: 'Tekan Akui untuk menghantar staf lantai membantu.', hint_camera: 'Tekan Akui untuk menghantar IT membaiki kamera.',
+      st_staff: 'Diakui pada {time}. Seorang staf sedang dalam perjalanan.',
+      ev_cashier_sent: 'Juruwang dalam perjalanan untuk membuka Kaunter {n}', ev_door_sent: 'Staf pintu dalam perjalanan ke pintu depan', ev_floor_sent: 'Staf lantai dalam perjalanan ke laluan utama', ev_door_control: 'Staf pintu sudah sedia: mengawal kemasukan di pintu depan',
+      ev_entry_paused: 'Staf pintu: kemasukan dihentikan di pintu depan ({by})', ev_entry_resumed: 'Staf pintu: kemasukan disambung, bawah 90% kapasiti',
+      ev_staff_sent: 'Penyelia: staf lantai dihantar ke laluan utama', ev_group_guided: 'Staf lantai: kumpulan dialihkan, laluan lapang',
+      ev_it_alerted: 'IT dalam perjalanan untuk membaiki {cam}', ev_camera_online: '{cam} dalam talian semula', reco_capacity_paused: 'Kemasukan dihentikan di pintu depan. Ia dibuka semula sendiri apabila bilangan di dalam turun bawah 90% kapasiti.', light: 'Cerah', dark: 'Gelap',
+      laneOpen: 'Buka kaunter 2', laneClose: 'Tutup kaunter 2', ev_manual_lane: 'Operator: {act} dari papan pemantauan',
+      lanePlus: '+1 kaunter', laneMinus: '−1 kaunter', laneN: '{n} daripada {t} dibuka', kQueueLanes: '{n} daripada {t} kaunter dibuka',
+      lane3: 'Kaunter 3', lane4: 'Kaunter 4', zc_door_front: 'Pintu depan · atas', zc_door_exit: 'Pintu keluar · atas', zcCount: 'garisan kiraan',
+      reco_open_lane: 'Cadangan: buka kaunter bayaran {next} sekarang ({open} daripada {total} dibuka).',
+      reco_ready_lane: 'Cadangan: sediakan kaunter bayaran {next} ({open} daripada {total} dibuka).',
+      reco_all_open: 'Kesemua {total} kaunter sudah dibuka tetapi barisan masih sampai ke pintu. Hantar seorang staf untuk mengatur barisan dan memastikan pintu masuk lapang.',
+      act_open_lane: 'Buka kaunter {next}',
+      ev_lane_opened: 'Sistem kaunter: Kaunter {n} dibuka · {o} daripada {t} dibuka', ev_lane_closed: 'Sistem kaunter: Kaunter {n} ditutup · {o} daripada {t} dibuka',
+      connLive: 'Langsung · suapan kamera', connWait: 'Menunggu suapan kamera', connReplay: 'Main semula',
+      kIn: 'Masuk', kInside: 'Dalam kedai', kQueue: 'Barisan kaunter', kEnt: 'Barisan di Pintu Masuk', kDesk: 'Menunggu kaunter',
+      zcTitle: 'Kamera zon · paparan tanpa nama', zcNote: 'Selamat untuk semua staf: orang dipaparkan sebagai titik sahaja, tiada wajah atau video',
+      zcPeople: '{n} dalam paparan', zcHint: 'Klik kamera untuk besarkan', zcTagFront: 'PINTU DEPAN · MASUK / KELUAR', zcTagExit: 'PINTU KELUAR', zcFoot: 'Tanpa nama · titik sahaja · tiada wajah disimpan',
+      kInSub: '{n} keluar', kInsideSub: 'orang dilihat kamera sekarang', kQueueLane2Open: 'Kaunter 2 dibuka', kQueueLane2Closed: 'Kaunter 2 ditutup',
+      kEntOk: 'laluan lapang', kEntBad: 'menghalang laluan', kDeskSub: '{b}/2 kaunter sibuk · paling lama {l}',
+      floorTitle: 'Pelan lantai · langsung', floorNote: 'Pandangan atas · 20 m × 14 m · pintu masuk di bawah',
+      waitTitle: 'Menunggu suapan kamera', waitText: 'Buka smartflow-footfall.html dalam tab lain dari folder atau laman web yang sama. Papan ini dikemas kini sebaik sahaja kamera menghantar data.',
+      lgWalk: 'Pembeli', lgQueue: 'Dalam barisan kaunter', lgSpill: 'Barisan di Pintu Masuk', lgWait: 'Menunggu kaunter perundingan', lgDesk: 'Di kaunter perundingan', lgLane: 'Kawasan barisan kaunter',
+      zone_entrance: 'Pintu Masuk', zone_device: 'Zon Peranti', zone_access: 'Aksesori', zone_consult: 'Perundingan', zone_checkout: 'Kaunter Bayaran',
+      lane1: 'Kaunter 1', lane2: 'Kaunter 2', waitArea: 'Kawasan menunggu', door: 'Pintu depan', exitDoor: 'Keluar',
+      chartTitle: 'Barisan kaunter · 2 minit lepas', chartUnit: 'orang', sInLine: 'Dalam barisan', sInEnt: 'Di Pintu Masuk',
+      allClearTitle: 'Semua baik', allClearMsg: 'Tiada amaran aktif. Memantau barisan kaunter dan kaunter perundingan.',
+      resolvedTitle: 'Selesai', resolvedMsg: '{what} selesai pada {time}, {d} selepas amaran.',
+      queue_spill_title: 'Limpahan barisan · barisan di Pintu Masuk',
+      queue_spill_msg: '{q} orang dalam barisan kaunter. {n} berdiri di Pintu Masuk dan menghalang laluan (biasa: kurang daripada 6 orang).',
+      queue_building_title: 'Barisan kaunter semakin panjang',
+      queue_building_msg: '{q} orang dalam barisan kaunter dan semakin bertambah (biasa: kurang daripada 6).',
+      desk_busy_title: 'Kaunter perundingan sesak',
+      desk_busy_msg: '{w} pelanggan menunggu kaunter perundingan. Masa menunggu paling lama: {l}.',
+      reco_open_lane2: 'Cadangan: buka kaunter bayaran 2 sekarang.',
+      reco_ready_lane2: 'Cadangan: sediakan kaunter bayaran 2.',
+      reco_guide_line: 'Cadangan: semua kaunter sudah dibuka. Hantar seorang staf untuk mengatur barisan supaya tidak menghalang pintu masuk.',
+      reco_desk_help: 'Cadangan: minta staf lantai membantu di kaunter atau uruskan permintaan ringkas.',
+      act_open_lane2: 'Buka kaunter 2', ack: 'Akui',
+      st_sent: 'Dihantar pada {time}. Menunggu barisan berkurang.', st_ack: 'Diakui pada {time}.',
+      more: '+{n} lagi amaran aktif',
+      alertNames: { queue_spill: 'Limpahan barisan', queue_building: 'Barisan memanjang', desk_busy: 'Kaunter sesak', walkway_blocked: 'Laluan terhalang', camera_offline: 'Kamera luar talian', capacity_near: 'Hampir penuh', capacity_over: 'Melebihi kapasiti' },
+      historyTitle: 'Sejarah peristiwa', historyNote: 'Terbaru dahulu · jam kamera', historyEmpty: 'Belum ada peristiwa.',
+      ev_raised: 'Amaran: {name} · {q} dalam barisan, {n} di Pintu Masuk', ev_raised_desk: 'Amaran: {name} · {w} menunggu',
+      ev_action: 'Operator: {act} ({s} s selepas amaran)', ev_ack: 'Operator mengakui: {name}',
+      ev_resolved: 'Selesai: {name} · berlangsung {d}', ev_lane2_opened: 'Sistem kaunter: Kaunter 2 dibuka', ev_lane2_closed: 'Sistem kaunter: Kaunter 2 ditutup',
+      ev_scenario: 'Demo kamera dimulakan semula · {s}', ev_connected: 'Suapan kamera disambungkan', ev_lost: 'Suapan kamera terputus',
+      tag_alert: 'amaran', tag_action: 'tindakan', tag_resolved: 'selesai', tag_store: 'kedai', tag_system: 'sistem',
+      replayTitle: 'Limpahan barisan terakhir', replayNone: 'Belum ada limpahan barisan. Muatkan senario 2 untuk melihatnya.', replayHas: 'Direkod {from} hingga {to} · main semula pada 4x',
+      replayOngoing: 'Limpahan masih berlaku · main semula setakat ini', replayPlaying: 'Main semula… {t}',
+      replayBtn: 'Main semula limpahan', replayStop: 'Henti main semula', rStart: 'Limpahan bermula', rPeakQ: 'Barisan puncak', rPeakE: 'Puncak di Pintu Masuk',
+      rDetect: 'Amaran selepas', rDecide: 'Keputusan operator', rClear: 'Selesai selepas tindakan',
+      foot: 'Semua data adalah simulasi. Masa mengikut jam demo kamera, yang berjalan 4x lebih laju semasa mod laju.',
+      people: 'orang',
+      capLabel: 'Kapasiti kedai', lgGather: 'Kumpulan di laluan', lgStaff: 'Staf', lgOffline: 'Kamera luar talian',
+      kInsideCap: '{p}% daripada kapasiti', kInsidePaused: '{p}% · kemasukan dihentikan di pintu', kInsidePartial: '{c} kamera luar talian · kiraan minimum',
+      walk_main_aisle: 'laluan utama', walk_entrance_walk: 'laluan pintu masuk', zoneOffline: '{cam} luar talian sejak {time}', groupOf: 'Kumpulan {n} orang',
+      walkway_blocked_title: 'Laluan terhalang', walkway_blocked_msg: 'Sekumpulan {size} orang berdiri di {area} selama {mins} s dan menghalang pembeli lain.',
+      camera_offline_title: 'Kamera luar talian', camera_offline_msg: '{cam} ({zone}) berhenti menghantar pada {time}. Zon ini tidak dipantau dan kiraan yang melibatkannya adalah minimum.',
+      capacity_near_title: 'Hampir penuh', capacity_near_msg: '{inside} orang di dalam, {pct}% daripada kapasiti kedai {capacity} orang.',
+      capacity_over_title: 'Melebihi kapasiti', capacity_over_msg: '{inside} orang di dalam. Kapasiti kedai ialah {capacity} orang.',
+      reco_walkway: 'Cadangan: hantar seorang staf untuk membantu kumpulan itu atau mengalihkan mereka ke tepi supaya laluan lapang.',
+      reco_camera: 'Cadangan: periksa bekalan kuasa dan kabel kamera. Amaran untuk zon ini dihentikan sementara sehingga kamera kembali.',
+      reco_capacity_near: 'Cadangan: bersedia untuk mengawal kemasukan di pintu depan.',
+      reco_capacity_over: 'Cadangan: tahan pelanggan baharu di pintu masuk sehingga ada yang keluar.',
+      ev_raised_walk: 'Amaran: {name} · kumpulan {size} orang di {area}', ev_raised_cam: 'Amaran: {name} · {cam} ({zone})', ev_raised_cap: 'Amaran: {name} · {inside} di dalam, kapasiti {capacity}',
+      ev_capacity: 'Kapasiti kedai ditetapkan kepada {n}',
+    },
+  };
+  let lang = 'en';
+  const t = (k, p) => { let s = (T[lang][k] ?? T.en[k] ?? k); if (p) for (const [a, b] of Object.entries(p)) s = s.split(`{${a}}`).join(b); return s; };
+  const $ = id => document.getElementById(id);
+  const pad = n => String(n).padStart(2, '0');
+  const hms = ms => { if (ms == null) return '–'; const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
+  const dur = s => { if (s == null || !isFinite(s)) return '–'; s = Math.max(0, Math.round(s)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${pad(s % 60)} min`; };
+
+  /* ════════════════════════════════════════════════════════════════════
+     2. FLOOR PLAN (drawn from the store layout, metres → SVG at 40 px per m)
+     ════════════════════════════════════════════════════════════════════ */
+  const S = 40, OX = 0, OY = 20;            // 20 px top margin for the back-wall labels
+  const P = (x, y) => [OX + x * S, OY + y * S];
+  let ZONES = [                              // replaced by the camera demo's "hello" message when it arrives
+    { zone_id: 'entrance', x_m: 0, y_m: 6, width_m: 6, depth_m: 8 },
+    { zone_id: 'device', x_m: 6, y_m: 6, width_m: 14, depth_m: 8 },
+    { zone_id: 'access', x_m: 6, y_m: 0, width_m: 6, depth_m: 6 },
+    { zone_id: 'consult', x_m: 12, y_m: 0, width_m: 8, depth_m: 6 },
+    { zone_id: 'checkout', x_m: 0, y_m: 0, width_m: 6, depth_m: 6 },
+  ];
+  // Fixed store features (same floor plan as the camera demo)
+  // 4 checkout counters, one line each; only lane 1 runs out into the Entrance
+  const LANE_X = [1.8, 3.0, 4.2, 5.4];
+  const LANES = LANE_X.map((x, i) => ({ id: 'lane' + (i + 1), x0: x - 0.5, x1: x + 0.5, y0: 2.4, y1: i === 0 ? 13.6 : 5.6 }));
+  const COUNTERS = LANE_X.map(x => ({ x: x - 0.5, y: 0.8, w: 1.0, d: 0.9 }));
+  // the 2 overhead door cameras (CAM-06, CAM-07): the floor around each door, drawn top-down with its counting line
+  const DOOR_ZC = [
+    { id: 'door_front', cam: 'CAM-06', x0: -0.5, y0: 11.2, w: 8.6, d: 4.2, line: { x0: 2.4, y0: 13.6, x1: 4.6, y1: 13.6 }, rot: false, mat: [2.6, 13.85, 1.8, 0.85], tagAt: [3.5, 14.9], tagKey: 'zcTagFront' },
+    { id: 'door_exit', cam: 'CAM-07', x0: -1.5, y0: 0, w: 4.6, d: 7.4, line: { x0: 0.6, y0: 2.4, x1: 0.6, y1: 4.4 }, rot: true, mat: [-0.7, 2.6, 0.85, 1.6], tagAt: [-0.9, 3.4], tagKey: 'zcTagExit' },   // turned so the door is at the bottom, like the camera
+  ];
+  let laneEls = [];
+  const WAIT = { x0: 13, x1: 19, y0: 3.5, y1: 5.5 };
+  const DESKS = [{ x: 13.2, y: 1.0, w: 1.8, d: 0.9 }, { x: 16.6, y: 1.0, w: 1.8, d: 0.9 }];
+  const TABLES = [[7.6, 7.7], [11.6, 7.7], [15.6, 7.7], [7.6, 11.0], [11.6, 11.0], [15.6, 11.0]];
+  const RACKS = [[6.6, 0.3, 4.8, 0.7], [7.4, 2.6, 3.4, 0.8]];
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const floor = $('floor');
+  let layerStatic, layerPeople, layerAlerts, layerGroups, zoneEls = {};
+  function el(tag, attrs, parent, text) {
+    const e = document.createElementNS(svgNS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+    if (text != null) e.textContent = text;
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function drawStatic() {
+    floor.innerHTML = '';
+    dots.clear();
+    const defs = el('defs', {}, floor), pat = el('pattern', { id: 'hatch', width: 10, height: 10, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, defs);
+    el('rect', { width: 10, height: 10, fill: 'var(--offline-fill)' }, pat);
+    el('line', { x1: 0, y1: 0, x2: 0, y2: 10, stroke: 'var(--offline-ink)', 'stroke-width': 2, opacity: .35 }, pat);
+    layerStatic = el('g', {}, floor); zoneEls = {};
+    const css = v => `var(${v})`;
+    for (const z of ZONES) {
+      const [x, y] = P(z.x_m, z.y_m);
+      const g = el('g', {}, layerStatic);
+      const r = el('rect', { x, y, width: z.width_m * S, height: z.depth_m * S, fill: css('--zone-fill'), stroke: css('--zone-stroke'), 'stroke-width': 1.5 }, g);
+      const name = el('text', { x: x + 10, y: y + 20, 'font-size': 14, 'font-weight': 700, fill: css('--zone-name') }, g, '');
+      const pill = el('text', { x: x + z.width_m * S - 10, y: y + 20, 'font-size': 13, 'font-weight': 700, 'text-anchor': 'end', fill: css('--zone-name') }, g, '');
+      zoneEls[z.zone_id] = { rect: r, name, pill, z };
+    }
+    // walkways: areas people should walk through, not stand in (same as processing.js)
+    const WALKWAYS = (window.SmartFlowProcessing && SmartFlowProcessing.CFG.walkways) || [];
+    for (const w of WALKWAYS) el('rect', { x: P(w.x0, w.y0)[0], y: P(w.x0, w.y0)[1], width: (w.x1 - w.x0) * S, height: (w.y1 - w.y0) * S, rx: 6, fill: 'none', stroke: css('--dot-gather'), 'stroke-width': 1, 'stroke-dasharray': '2 5', opacity: .45 }, layerStatic);
+    for (const [x, y] of TABLES) el('rect', { x: P(x, y)[0], y: P(x, y)[1], width: 2.6 * S, height: 1.1 * S, rx: 4, fill: 'none', stroke: css('--wall'), 'stroke-width': 1.2, opacity: .7 }, layerStatic);
+    for (const [x, y, w, d] of RACKS) el('rect', { x: P(x, y)[0], y: P(x, y)[1], width: w * S, height: d * S, rx: 3, fill: 'none', stroke: css('--wall'), 'stroke-width': 1.2, opacity: .7 }, layerStatic);
+    const counterEls = COUNTERS.map(c => el('rect', { x: P(c.x, c.y)[0], y: P(c.x, c.y)[1], width: c.w * S, height: c.d * S, rx: 3, fill: css('--wall'), opacity: .55 }, layerStatic));
+    for (const d of DESKS) el('rect', { x: P(d.x, d.y)[0], y: P(d.x, d.y)[1], width: d.w * S, height: d.d * S, rx: 3, fill: css('--wall'), opacity: .55 }, layerStatic);
+    // closed lanes are drawn faint; open ones get an orange counter (updated every second in showMetrics)
+    laneEls = LANES.map((l, i) => ({
+      area: el('rect', { x: P(l.x0, l.y0)[0], y: P(l.x0, l.y0)[1], width: (l.x1 - l.x0) * S, height: (l.y1 - l.y0) * S, rx: 6, fill: 'none', stroke: css('--lane-stroke'), 'stroke-width': 1.5, 'stroke-dasharray': '6 4' }, layerStatic),
+      label: el('text', { x: P((l.x0 + l.x1) / 2, 0)[0], y: P(0, 2.1)[1], 'font-size': 8.5, 'font-weight': 700, 'text-anchor': 'middle', fill: css('--text-secondary'), 'data-k': l.id }, layerStatic, ''),
+      counter: counterEls[i],
+    }));
+    paintLanes(1);
+    el('rect', { x: P(WAIT.x0, WAIT.y0)[0], y: P(WAIT.x0, WAIT.y0)[1], width: (WAIT.x1 - WAIT.x0) * S, height: (WAIT.y1 - WAIT.y0) * S, rx: 6, fill: 'none', stroke: css('--wait-stroke'), 'stroke-width': 1.5, 'stroke-dasharray': '6 4' }, layerStatic);
+    el('text', { x: P(WAIT.x1, 0)[0] - 6, y: P(0, WAIT.y1)[1] - 6, 'font-size': 11, 'font-weight': 700, 'text-anchor': 'end', fill: css('--text-secondary'), 'data-k': 'waitArea' }, layerStatic, '');
+    // outer walls, front door gap (x 2.6 to 4.4 at y = 14) and exit door gap (y 2.6 to 4.2 at x = 0)
+    const W = css('--wall');
+    el('path', { d: `M${P(2.6, 14)} L${P(0, 14)} L${P(0, 4.2)} M${P(0, 2.6)} L${P(0, 0)} L${P(20, 0)} L${P(20, 14)} L${P(4.4, 14)}`, fill: 'none', stroke: W, 'stroke-width': 4, 'stroke-linecap': 'round' }, layerStatic);
+    el('text', { x: P(3.5, 14)[0], y: P(3.5, 14)[1] + 17, 'font-size': 11, 'font-weight': 700, 'text-anchor': 'middle', fill: css('--text-secondary'), 'data-k': 'door' }, layerStatic, '');
+    el('text', { x: P(0, 3.4)[0] + 6, y: P(0, 3.4)[1] + 4, 'font-size': 11, 'font-weight': 700, fill: css('--text-secondary'), 'data-k': 'exitDoor' }, layerStatic, '');
+    layerPeople = el('g', {}, floor);
+    layerStaff = el('g', {}, floor); staffEls.clear();    // staff: grey squares with a STAFF tag, above the customer dots
+    layerAlerts = el('g', {}, floor);                     // offline zones and group markers, above the dots
+    for (const z of ZONES) {
+      const [x, y] = P(z.x_m, z.y_m), g = el('g', { visibility: 'hidden' }, layerAlerts);
+      el('rect', { x, y, width: z.width_m * S, height: z.depth_m * S, fill: 'url(#hatch)', stroke: css('--offline-ink'), 'stroke-width': 2, 'stroke-dasharray': '8 5' }, g);
+      const tx = el('text', { x: x + z.width_m * S / 2, y: y + z.depth_m * S / 2 + 5, 'font-size': 13, 'font-weight': 800, 'text-anchor': 'middle', fill: css('--offline-ink'), 'paint-order': 'stroke', stroke: css('--bg-card'), 'stroke-width': 4 }, g, '');
+      zoneEls[z.zone_id].off = g; zoneEls[z.zone_id].offText = tx;
+    }
+    layerGroups = el('g', {}, layerAlerts);
+    buildZoneCams();
+    labelStatic();
+  }
+  function paintLanes(open) {
+    laneEls.forEach((e, i) => {
+      const on = i < open;
+      e.area.setAttribute('opacity', on ? 1 : .3);
+      e.label.setAttribute('opacity', on ? 1 : .45);
+      e.counter.setAttribute('fill', on ? 'var(--orange)' : 'var(--wall)');
+      e.counter.setAttribute('opacity', on ? .8 : .4);
+    });
+  }
+  function labelStatic() {
+    for (const z of ZONES) if (zoneEls[z.zone_id]) zoneEls[z.zone_id].name.textContent = t('zone_' + z.zone_id);
+    floor.querySelectorAll('[data-k]').forEach(n => { n.textContent = t(n.getAttribute('data-k')); });
+  }
+  // Smooth people layer. Positions arrive about 5 times a second and are a little noisy, so each dot:
+  //  1. filters out small jitter (a person standing still stays still),
+  //  2. is drawn slightly in the past (DELAY ms) and moved in a straight line between its last two positions,
+  //     which gives an even walking speed instead of a jump-then-slow motion.
+  // Live: positions come from the processing engine's tracks. Replay: from the recorded frames.
+  const DOT_COL = { walk: '--dot-walk', queue: '--dot-queue', desk_wait: '--dot-wait', desk: '--dot-desk', gather: '--dot-gather' };
+  const DELAY = 450, JITTER_M = 0.08, FILTER = 0.45;
+  const dots = new Map();
+  let roleById = new Map(), lastDotTs = 0;
+  function setTargets(list) {
+    const now = performance.now(), seen = new Set();
+    for (const p of list) {
+      seen.add(p.id);
+      let d = dots.get(p.id);
+      if (!d) {
+        d = { el: el('circle', { r: 7, stroke: 'var(--dot-ring)', 'stroke-width': 1.5, opacity: 0 }, layerPeople), x: p.x, y: p.y, fx: p.x, fy: p.y, rx: p.x, ry: p.y, a: 0, hist: [{ t: now, x: p.x, y: p.y }] };
+        dots.set(p.id, d);
+      }
+      d.gone = false;
+      if (p.x === d.rx && p.y === d.ry) continue;               // no new position yet
+      d.rx = p.x; d.ry = p.y;
+      d.fx += (p.x - d.fx) * FILTER; d.fy += (p.y - d.fy) * FILTER;   // low-pass filter against jitter
+      const last = d.hist[d.hist.length - 1];
+      if (Math.hypot(d.fx - last.x, d.fy - last.y) < JITTER_M && now - last.t < 1500) continue;   // tiny wobble: ignore
+      if (now - last.t > 400) d.hist.push({ t: now - 200, x: last.x, y: last.y });   // was standing still: start walking from now, not from long ago
+      d.hist.push({ t: now, x: d.fx, y: d.fy });
+      if (d.hist.length > 12) d.hist.shift();
+    }
+    for (const [id, d] of dots) if (!seen.has(id)) d.gone = true;
+  }
+  function posAt(d, t) {               // straight-line position between the two samples around time t
+    const h = d.hist;
+    if (t <= h[0].t) return h[0];
+    for (let i = h.length - 1; i > 0; i--) {
+      if (t >= h[i - 1].t) {
+        if (t >= h[i].t) return h[i];
+        const u = (t - h[i - 1].t) / (h[i].t - h[i - 1].t);
+        return { x: h[i - 1].x + (h[i].x - h[i - 1].x) * u, y: h[i - 1].y + (h[i].y - h[i - 1].y) * u };
+      }
+    }
+    return h[h.length - 1];
+  }
+  function animateDots(ts) {
+    const dt = Math.min(0.1, Math.max(0, (ts - lastDotTs) / 1000)); lastDotTs = ts;
+    if (!replaying && connected && proc && proc.tracksNow) setTargets(proc.tracksNow());
+    const renderT = performance.now() - DELAY, fade = Math.min(1, dt * 6);
+    for (const [id, d] of dots) {
+      const q = posAt(d, renderT); d.x = q.x; d.y = q.y;
+      d.a += ((d.gone ? 0 : 1) - d.a) * fade;
+      if (d.gone && d.a < 0.03) { d.el.remove(); dots.delete(id); continue; }
+      const role = roleById.get(id) || 'walk';
+      const v = role === 'queue' && d.y > 6 ? '--dot-spill' : (DOT_COL[role] || '--dot-walk');
+      const [x, y] = P(d.x, d.y);
+      d.el.setAttribute('cx', x.toFixed(1)); d.el.setAttribute('cy', y.toFixed(1));
+      d.el.setAttribute('fill', `var(${v})`); d.el.setAttribute('opacity', d.a.toFixed(2));
+    }
+    if (ts - lastZcamTs > 33) { lastZcamTs = ts; drawZoneCams(); }   // anonymous zone cameras at about 30 fps
+    drawStaffLayer();
+    requestAnimationFrame(animateDots);
+  }
+  // Staff on the live floor plan (positions from the camera demo; they glide in drawZoneCams)
+  let layerStaff = null;
+  const staffEls = new Map();
+  function drawStaffLayer() {
+    if (!layerStaff) return;
+    for (const [id, d] of staffDots) {
+      let e = staffEls.get(id);
+      if (!e) {
+        const g = el('g', {}, layerStaff);
+        el('rect', { x: -6, y: -6, width: 12, height: 12, rx: 3, fill: '#94A3B8', stroke: 'var(--dot-ring)', 'stroke-width': 1.5 }, g);
+        el('text', { y: -10, 'font-size': 9, 'font-weight': 800, 'text-anchor': 'middle', fill: 'var(--text-secondary)', 'paint-order': 'stroke', stroke: 'var(--bg-card)', 'stroke-width': 3 }, g, 'STAFF');
+        e = { g }; staffEls.set(id, e);
+      }
+      const [x, y] = P(d.x, d.y);
+      e.g.setAttribute('transform', `translate(${x.toFixed(1)},${y.toFixed(1)})`);
+    }
+    for (const [id, e] of staffEls) if (!staffDots.has(id)) { e.g.remove(); staffEls.delete(id); }
+  }
+
+  // Anonymous zone cameras: the old 2D top-down view of each camera, drawn from the same smooth dot positions.
+  // Only dots and furniture outlines: nothing that could identify a person, so the dashboard is safe for every staff member.
+  const ZCAM_W = 320, ZCAM_H = 200, ZCAM_CAM = { entrance: 'CAM-01', device: 'CAM-02', access: 'CAM-03', consult: 'CAM-04', checkout: 'CAM-05' };
+  let zcamCtx = {}, lastZcamTs = 0;
+  // one view per camera: the 5 zone cameras, then the 2 overhead door cameras
+  function zcViews() {
+    const zv = ZONES.map(z => ({ key: z.zone_id, cam: z.camera_id || ZCAM_CAM[z.zone_id], name: () => t('zone_' + z.zone_id), x0: z.x_m, y0: z.y_m, w: z.width_m, d: z.depth_m, rot: false }))
+      .sort((a, b) => a.cam.localeCompare(b.cam));
+    return [...zv, ...DOOR_ZC.map(v => ({ ...v, key: v.id, name: () => t('zc_' + v.id) }))];
+  }
+  let ZC_VIEWS = [];
+  function buildZoneCams() {
+    const host = $('zcams'); if (!host) return;
+    ZC_VIEWS = zcViews();
+    if (zcZoom) closeZc();
+    host.innerHTML = ZC_VIEWS.map(v => `<div class="zc" tabindex="0" role="button" aria-label="${v.cam} ${v.name()} camera, anonymous dots view. Press Enter to enlarge"><canvas id="zc-${v.key}" width="${ZCAM_W * 2}" height="${ZCAM_H * 2}" aria-hidden="true"></canvas></div>`).join('');
+    zcamCtx = {};
+    for (const v of ZC_VIEWS) { const g = $('zc-' + v.key).getContext('2d'); g.scale(2, 2); zcamCtx[v.key] = g; }
+    host.querySelectorAll('.zc').forEach(el => {
+      el.addEventListener('click', e => { if (e.target !== zcX && zcZoom !== el) openZc(el); });
+      el.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && zcZoom !== el) { e.preventDefault(); openZc(el); } });
+    });
+  }
+  // Enlarge one anonymous camera: the same canvas moves on top and is redrawn sharper while big
+  const zcBack = document.createElement('div'); zcBack.className = 'zoom-back'; zcBack.hidden = true; document.body.appendChild(zcBack);
+  const zcX = document.createElement('button'); zcX.className = 'zoom-x'; zcX.type = 'button'; zcX.setAttribute('aria-label', 'Close enlarged camera'); zcX.textContent = '×';
+  let zcZoom = null;
+  function zcSharpness(el, k) {
+    const c = el.querySelector('canvas'), key = c.id.slice(3);
+    c.width = ZCAM_W * k; c.height = ZCAM_H * k; if (zcamCtx[key]) zcamCtx[key].setTransform(k, 0, 0, k, 0, 0);
+  }
+  function openZc(el) {
+    if (zcZoom) closeZc();
+    zcZoom = el; el.classList.add('zoomed'); el.appendChild(zcX); zcBack.hidden = false;
+    zcSharpness(el, Math.min(5, Math.ceil(el.getBoundingClientRect().width * (window.devicePixelRatio || 1) / ZCAM_W)));
+    zcX.focus();
+  }
+  function closeZc() {
+    if (!zcZoom) return;
+    const el = zcZoom; zcZoom = null;
+    el.classList.remove('zoomed'); zcX.remove(); zcBack.hidden = true; zcSharpness(el, 2); el.focus();
+  }
+  zcX.addEventListener('click', e => { e.stopPropagation(); closeZc(); });
+  zcBack.addEventListener('click', closeZc);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeZc(); });
+  // staff positions from the camera demo (5 a second); each dot glides toward its latest position
+  const staffDots = new Map();
+  let doorReady = false;
+  function setStaff(list) {
+    const seen = new Set();
+    for (const s of list || []) { seen.add(s.id); const d = staffDots.get(s.id); if (d) { d.tx = s.x; d.ty = s.y; } else staffDots.set(s.id, { x: s.x, y: s.y, tx: s.x, ty: s.y }); }
+    for (const id of [...staffDots.keys()]) if (!seen.has(id)) staffDots.delete(id);
+  }
+  function drawZoneCams() {
+    for (const d of staffDots.values()) { d.x += (d.tx - d.x) * 0.25; d.y += (d.ty - d.y) * 0.25; }
+    const col = { walk: cssVar('--dot-walk'), queue: cssVar('--dot-queue'), spill: cssVar('--dot-spill'), desk_wait: cssVar('--dot-wait'), desk: cssVar('--dot-desk'), gather: cssVar('--dot-gather') };
+    const camState = new Map(((lastMetricsShown && lastMetricsShown.cameras) || []).map(c => [c.camera_id, c]));
+    const open = lastMetricsShown ? (lastMetricsShown.lanes.open ?? 1) : 1;
+    for (const z of ZC_VIEWS) {
+      const g = zcamCtx[z.key]; if (!g) continue;
+      const cs = camState.get(z.cam);
+      if (cs && !cs.online) {                                         // this camera is offline: no picture
+        g.fillStyle = '#0E1014'; g.fillRect(0, 0, ZCAM_W, ZCAM_H);
+        g.textAlign = 'center'; g.fillStyle = '#EF4444'; g.font = '800 16px Figtree, Arial, sans-serif'; g.fillText('NO SIGNAL', ZCAM_W / 2, ZCAM_H / 2 - 2);
+        g.fillStyle = '#B4B4BA'; g.font = '600 10.5px Figtree, Arial, sans-serif'; g.fillText(t('zoneOffline', { cam: z.cam, time: hms(cs.offline_since) }), ZCAM_W / 2, ZCAM_H / 2 + 16);
+        g.textAlign = 'left'; g.fillStyle = '#F2F2F2'; g.font = '700 10.5px Figtree, Arial, sans-serif'; g.fillText(`${z.cam} · ${z.name()}`, 8, 14);
+        continue;
+      }
+      const top = 20, bot = 16, m = 8, x0 = z.x0, y0 = z.y0, w = z.w, d = z.d;
+      const sw = z.rot ? d : w, sh = z.rot ? w : d;                 // a turned view swaps width and depth on screen
+      const sc = Math.min((ZCAM_W - 2 * m) / sw, (ZCAM_H - top - bot - 2 * m) / sh);
+      const ox = (ZCAM_W - sw * sc) / 2, oy = top + (ZCAM_H - top - bot - sh * sc) / 2;
+      const Q = z.rot ? (x, y) => [ox + (y - y0) * sc, oy + (x0 + w - x) * sc] : (x, y) => [ox + (x - x0) * sc, oy + (y - y0) * sc];
+      const inZone = (x, y) => x >= x0 && x < x0 + w && y >= y0 && y < y0 + d;
+      g.fillStyle = '#1A1D23'; g.fillRect(0, 0, ZCAM_W, ZCAM_H);
+      g.fillStyle = '#15181D'; g.fillRect(ox, oy, sw * sc, sh * sc);   // outside the store (door views show a strip of it)
+      g.save(); g.beginPath(); g.rect(ox, oy, sw * sc, sh * sc); g.clip();
+      const box = (x, y, ww, dd) => { const [a, b] = Q(x, y), [c, e] = Q(x + ww, y + dd); return [Math.min(a, c), Math.min(b, e), Math.abs(c - a), Math.abs(e - b)]; };
+      g.fillStyle = '#262B33'; g.fillRect(...box(0, 0, 20, 14));      // store floor
+      g.strokeStyle = '#4A515C'; g.lineWidth = 1;
+      const outline = (x, y, ww, dd) => g.strokeRect(...box(x, y, ww, dd));
+      for (const [x, y] of TABLES) outline(x, y, 2.6, 1.1);
+      for (const [x, y, ww, dd] of RACKS) outline(x, y, ww, dd);
+      COUNTERS.forEach((c, i) => { if (i < open) { g.fillStyle = 'rgba(255,106,0,0.45)'; g.fillRect(...box(c.x, c.y, c.w, c.d)); } outline(c.x, c.y, c.w, c.d); });
+      for (const k of DESKS) outline(k.x, k.y, k.w, k.d);
+      // outer walls with the front door and exit door gaps
+      g.strokeStyle = '#8A8A90'; g.lineWidth = 3; g.beginPath();
+      for (const [a, b] of [[[0, 14], [2.6, 14]], [[4.4, 14], [20, 14]], [[0, 0], [0, 2.6]], [[0, 4.2], [0, 14]]]) { const p = Q(...a), q = Q(...b); g.moveTo(...p); g.lineTo(...q); }
+      g.stroke(); g.lineWidth = 1;
+      g.setLineDash([4, 3]);
+      LANES.forEach((l, i) => { g.strokeStyle = i < open ? 'rgba(255,106,0,0.6)' : 'rgba(255,106,0,0.18)'; outline(l.x0, l.y0, l.x1 - l.x0, l.y1 - l.y0); });
+      g.strokeStyle = 'rgba(91,141,239,0.6)'; outline(WAIT.x0, WAIT.y0, WAIT.x1 - WAIT.x0, WAIT.y1 - WAIT.y0);
+      g.setLineDash([]);
+      if (z.mat) { g.fillStyle = 'rgba(47,125,85,0.85)'; g.fillRect(...box(...z.mat)); }   // green door mat in the opening
+      if (z.tagKey) {                                                 // door name on the pavement outside
+        const [tx, ty] = Q(...z.tagAt), s = t(z.tagKey);
+        g.font = '800 9px Figtree, Arial, sans-serif'; const tw = g.measureText(s).width + 10;
+        g.fillStyle = 'rgba(21,128,61,0.92)'; g.fillRect(tx - tw / 2, ty - 8, tw, 14);
+        g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText(s, tx, ty + 2.5); g.textAlign = 'left';
+      }
+      if (z.line) {                                                   // door views: the counting line people are counted on
+        const a = Q(z.line.x0, z.line.y0), b = Q(z.line.x1, z.line.y1);
+        g.strokeStyle = '#3B82F6'; g.lineWidth = 2.5; g.lineCap = 'round'; g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); g.lineWidth = 1;
+        g.font = '700 8.5px Figtree, Arial, sans-serif'; g.fillStyle = '#93C5FD'; g.textAlign = 'center';
+        g.fillText(t('zcCount'), (a[0] + b[0]) / 2, Math.max(a[1], b[1]) + 11); g.textAlign = 'left';
+      }
+      let n = 0;
+      for (const [id, dt] of dots) {
+        if (dt.a < 0.05 || !inZone(dt.x, dt.y)) continue;
+        if (!dt.gone) n++;
+        const role = roleById.get(id) || 'walk', key = role === 'queue' && dt.y > 6 ? 'spill' : role;
+        const [px, py] = Q(dt.x, dt.y), r = Math.max(3, 0.2 * sc);
+        g.globalAlpha = dt.a;
+        g.fillStyle = col[key] || col.walk; g.beginPath(); g.arc(px, py, r, 0, 7); g.fill();
+        g.strokeStyle = '#22C55E'; g.lineWidth = 1; g.strokeRect(px - r - 3, py - r - 3, 2 * r + 6, 2 * r + 6);
+        g.globalAlpha = 1;
+      }
+      // staff: grey dots with a STAFF tag (recognised by uniform, not counted as customers)
+      g.font = '700 7.5px Figtree, Arial, sans-serif'; g.textAlign = 'center';
+      for (const s of staffDots.values()) {
+        if (!inZone(s.x, s.y) || camState.get(z.cam)?.online === false) continue;
+        const [px, py] = Q(s.x, s.y), r = Math.max(3, 0.2 * sc);
+        g.fillStyle = '#CBD5E1'; g.beginPath(); g.arc(px, py, r, 0, 7); g.fill();
+        g.strokeStyle = '#94A3B8'; g.lineWidth = 1; g.strokeRect(px - r - 3, py - r - 3, 2 * r + 6, 2 * r + 6);
+        const ly = py - r - 13 < oy ? py + r + 4 : py - r - 13;          // near the top edge: tag goes under the dot
+        g.fillStyle = 'rgba(71,85,105,0.9)'; g.fillRect(px - 13, ly, 26, 9);
+        g.fillStyle = '#F1F5F9'; g.fillText('STAFF', px, ly + 7);
+      }
+      g.textAlign = 'left';
+      g.restore();
+      g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(0, 0, ZCAM_W, top); g.fillRect(0, ZCAM_H - bot, ZCAM_W, bot);
+      g.font = '700 10.5px Figtree, Arial, sans-serif'; g.fillStyle = '#F2F2F2'; g.textAlign = 'left';
+      g.fillText(`${z.cam} · ${z.name()}`, 8, 14);
+      g.textAlign = 'right'; g.fillStyle = '#9BE7B8'; g.fillText(t('zcPeople', { n }), ZCAM_W - 8, 14);
+      g.textAlign = 'left'; g.font = '600 9.5px Figtree, Arial, sans-serif'; g.fillStyle = '#B4B4BA';
+      g.fillText(t('zcFoot'), 8, ZCAM_H - 5);
+    }
+  }
+  requestAnimationFrame(animateDots);
+  function drawPeople(people, spillOn) {
+    roleById = new Map(people.map(p => [p.id, p.role]));
+    if (replaying || !(proc && proc.tracksNow)) setTargets(people);
+    const m = lastMetricsShown, cams = new Map(((m && m.cameras) || []).map(c => [c.zone_id, c]));
+    for (const z of ZONES) {
+      const e = zoneEls[z.zone_id]; if (!e) continue;
+      const zs = (m && m.zones.find(q => q.zone_id === z.zone_id)) || {}, c = cams.get(z.zone_id), off = !!(c && !c.online);
+      e.pill.textContent = off ? '?' : `${zs.occupancy ?? 0}`;
+      e.rect.setAttribute('fill', z.zone_id === 'entrance' && spillOn ? 'var(--zone-spill)' : 'var(--zone-fill)');
+      if (e.off) { e.off.setAttribute('visibility', off ? 'visible' : 'hidden'); if (off) e.offText.textContent = t('zoneOffline', { cam: c.camera_id, time: hms(c.offline_since) }); }
+    }
+    if (layerGroups) {                                       // a dashed ring around each group standing in a walkway
+      layerGroups.innerHTML = '';
+      for (const g of (m && m.gatherings) || []) {
+        const [cx, cy] = P(g.x, g.y);
+        el('circle', { cx, cy, r: 1.6 * S, fill: 'rgba(245,158,11,.12)', stroke: 'var(--dot-gather)', 'stroke-width': 2.5, 'stroke-dasharray': '7 5' }, layerGroups);
+        const lbl = t('groupOf', { n: g.size });
+        el('text', { x: cx, y: cy - 1.6 * S - 8, 'font-size': 12, 'font-weight': 800, 'text-anchor': 'middle', fill: 'var(--dot-gather)', 'paint-order': 'stroke', stroke: 'var(--bg-card)', 'stroke-width': 4 }, layerGroups, lbl);
+      }
+    }
+  }
+
+  /* ════════════════════════════════════════════════════════════════════
+     3. QUEUE TREND CHART
+     ════════════════════════════════════════════════════════════════════ */
+  const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  // If the chart library cannot load (no internet at the venue), the rest of the dashboard still works
+  if (window.Chart) Chart.defaults.font.family = 'Figtree, Arial, sans-serif';
+  const chart = !window.Chart ? null : new Chart($('queueChart').getContext('2d'), {
+    type: 'line',
+    data: { labels: [], datasets: [
+      { label: 'In line', data: [], borderColor: '#FF6A00', backgroundColor: 'rgba(255,106,0,.10)', borderWidth: 2, pointRadius: 0, tension: .25, fill: true },
+      { label: 'In Entrance', data: [], borderColor: '#D32F2F', backgroundColor: 'rgba(211,47,47,.08)', borderWidth: 2, pointRadius: 0, tension: .25, fill: true },
+    ] },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { display: true, position: 'top', align: 'end', labels: { boxWidth: 10, boxHeight: 10, font: { size: 11 }, color: '#5e6f8d' } }, tooltip: { backgroundColor: '#0b1e33' } },
+      scales: {
+        x: { grid: { display: false }, ticks: { font: { size: 10 }, color: '#5e6f8d', maxTicksLimit: 6, maxRotation: 0 } },
+        y: { beginAtZero: true, suggestedMax: 10, grid: { color: '#e2e8f0' }, ticks: { precision: 0, font: { size: 10 }, color: '#5e6f8d' } },
+      },
+    },
+  });
+  if (!chart) $('queueChart').parentElement.innerHTML = '<div class="card-note" style="padding:60px 0;text-align:center">Chart library could not load (offline).</div>';
+  function themeChart() {
+    if (!chart) return;
+    const tick = cssVar('--chart-tick'), grid = cssVar('--chart-grid');
+    chart.options.scales.x.ticks.color = tick; chart.options.scales.y.ticks.color = tick; chart.options.scales.y.grid.color = grid;
+    chart.options.plugins.legend.labels.color = tick;
+    chart.options.plugins.tooltip.backgroundColor = document.documentElement.getAttribute('data-theme') === 'dark' ? '#2A2A2E' : '#1F1F1F';
+    chart.data.datasets[0].label = t('sInLine'); chart.data.datasets[1].label = t('sInEnt');
+    chart.update();
+  }
+  function setChart(frames) {
+    if (!chart) return;
+    chart.data.labels = frames.map(f => hms(f.t));
+    chart.data.datasets[0].data = frames.map(f => f.queue.length);
+    chart.data.datasets[1].data = frames.map(f => f.queue.in_entrance);
+    chart.update();
+  }
+
+  /* ════════════════════════════════════════════════════════════════════
+     4. RENDERING · the dashboard only displays what it is given:
+        - metrics : one "zone metrics" object per second (from processing.js, component 2)
+        - alerts  : the list of alerts and their state (from alerts.js, component 3)
+     ════════════════════════════════════════════════════════════════════ */
+  let lastMetricsShown = null;
+  function showMetrics(m) {
+    lastMetricsShown = m;
+    $('kIn').textContent = m.store.entries;
+    $('kInSub').textContent = t('kInSub', { n: m.store.exits });
+    const cap = alertEngine ? alertEngine.rules.capacity : 50, pct = Math.round(100 * m.store.inside_now / cap), offN = ((m.cameras || []).filter(c => !c.online)).length;
+    $('kInside').textContent = m.store.inside_now + (m.store.partial ? '+' : '');
+    const ks = $('kInsideSub');
+    ks.textContent = offN ? t('kInsidePartial', { c: offN }) : m.store.entry_paused ? t('kInsidePaused', { p: pct }) : t('kInsideCap', { p: pct });
+    ks.className = 'kpi-sub' + (offN || pct >= 100 ? ' bad' : '');
+    $('kInsideCard').className = 'kpi-card' + (pct >= 100 ? ' bad' : pct >= 90 ? ' warn' : '');
+    $('kQueue').textContent = m.queue.length;
+    const open = m.lanes.open ?? (m.lanes.lane2_open ? 2 : 1), total = m.lanes.total ?? LANES.length;
+    const q2 = $('kQueueSub'); q2.textContent = t('kQueueLanes', { n: open, t: total }); q2.className = 'kpi-sub' + (open > 1 ? ' good' : '');
+    paintLanes(open);
+    $('kEnt').textContent = m.queue.in_entrance;
+    const e2 = $('kEntSub'); e2.textContent = m.queue.in_entrance ? t('kEntBad') : t('kEntOk'); e2.className = 'kpi-sub' + (m.queue.in_entrance ? ' bad' : ' good');
+    $('kDesk').textContent = m.desks.waiting;
+    $('kDeskSub').textContent = t('kDeskSub', { b: m.desks.busy, l: m.desks.waiting ? dur(m.desks.longest_wait_s) : '–' });
+    drawPeople(m.people, m.queue.in_entrance > 0);
+    $('lanePlus').disabled = replaying || !connected || open >= total;
+    $('laneMinus').disabled = replaying || !connected || open <= 1;
+    $('laneN').textContent = t('laneN', { n: open, t: total });
+  }
+
+  let alertsShown = [];
+  function showAlerts(list, justResolved) {
+    alertsShown = list;
+    const card = $('alertCard'), active = list.filter(a => a.status !== 'resolved');
+    const order = { queue_spill: 0, capacity_over: 1, camera_offline: 2, walkway_blocked: 3, queue_building: 4, capacity_near: 5, desk_busy: 6 };
+    active.sort((a, b) => order[a.type] - order[b.type]);
+    const a = active[0];
+    if (!a) {
+      card.className = 'alert-card ok'; $('alertIcon').textContent = '✓';
+      if (justResolved) {
+        $('alertTitle').textContent = t('resolvedTitle');
+        $('alertMessage').textContent = t('resolvedMsg', { what: T[lang].alertNames[justResolved.type], time: hms(justResolved.resolved_at), d: dur((justResolved.resolved_at - justResolved.raised_at) / 1000) });
+        $('alertTime').textContent = hms(justResolved.resolved_at);
+      } else { $('alertTitle').textContent = t('allClearTitle'); $('alertMessage').textContent = t('allClearMsg'); $('alertTime').textContent = ''; }
+      $('alertReco').hidden = true; $('alertActions').hidden = true; $('moreAlerts').hidden = true;
+      return;
+    }
+    card.className = 'alert-card' + (a.severity === 'high' ? '' : ' warn');
+    $('alertIcon').textContent = '⚠';
+    $('alertTitle').textContent = t(a.type + '_title');
+    $('alertTime').textContent = hms(a.raised_at);
+    $('alertMessage').textContent = t(a.type + '_msg', alertWords(a));
+    const lp = { next: a.params.next_lane ?? 2, open: a.params.lanes_open ?? 1, total: a.params.lanes_total ?? LANES.length };
+    $('alertReco').hidden = false; $('alertReco').textContent = a.recommendation_text || t(a.recommendation, lp);
+    $('alertActions').hidden = false;
+    const b = $('btnAction'), ack = $('btnAck'), st = $('alertStatus');
+    const done = a.status === 'actioned' || a.status === 'acknowledged';
+    b.hidden = !a.action || done; b.textContent = a.action ? t('act_' + a.action, lp) : '';
+    ack.hidden = done;
+    // 3 Respond: the response is to acknowledge, which sends a staff member; the direct action button is not used
+    // Acknowledge sends someone: in 3 Respond for the queue (a cashier), in 2 Spot for the other situations (door staff, floor staff, IT)
+    const hint = { queue_spill: 'hint_queue', queue_building: 'hint_queue', capacity_near: 'hint_capacity', capacity_over: 'hint_capacity', walkway_blocked: 'hint_aisle', camera_offline: 'hint_camera' }[a.type];
+    const isQueue = a.type.startsWith('queue');
+    const sends = hint && (isQueue ? curScn === 3 && !!a.action : curScn === 2) && !(a.type.startsWith('capacity') && doorReady);
+    if (a.type.startsWith('capacity') && doorReady) b.hidden = true;   // door staff already control entry: nothing to press
+    if (sends) {
+      b.hidden = true;
+      if (!done) $('alertReco').textContent += ' ' + t(hint);
+    }
+    st.textContent = a.status === 'actioned' ? t('st_sent', { time: hms(a.action_taken_at) }) : a.status === 'acknowledged' ? t(sends ? 'st_staff' : 'st_ack', { time: hms(a.action_taken_at) }) : '';
+    $('moreAlerts').hidden = active.length < 2; $('moreAlerts').textContent = t('more', { n: active.length - 1 });
+  }
+
+  // the values an alert's text needs, in the chosen language
+  function alertWords(a) {
+    const p = a.params || {};
+    return { q: p.queue, n: p.in_entrance, w: p.waiting, l: dur(p.longest_wait_s), size: p.size, area: p.area ? t('walk_' + p.area) : '', mins: p.mins,
+      cam: p.camera, zone: p.zone ? t('zone_' + p.zone) : '', time: hms(p.offline_since), inside: p.inside, capacity: p.capacity, pct: p.pct };
+  }
+  let events = [];
+  function addEvent(ev) { events.unshift(ev); if (events.length > 200) events.pop(); renderHistory(); }
+  function evText(ev) {
+    const name = ev.alert_type ? T[lang].alertNames[ev.alert_type] : '';
+    const p = Object.assign({ name }, ev.params || {});
+    if (ev.kind === 'raised') {
+      const k = { desk_busy: 'ev_raised_desk', walkway_blocked: 'ev_raised_walk', camera_offline: 'ev_raised_cam', capacity_near: 'ev_raised_cap', capacity_over: 'ev_raised_cap' }[ev.alert_type] || 'ev_raised';
+      return t(k, Object.assign(p, ev.words || {}));
+    }
+    if (ev.kind === 'action') return t('ev_action', Object.assign(p, { act: t('act_' + ev.params.action, ev.params) }));
+    if (ev.kind === 'ack') return t('ev_ack', p);
+    if (ev.kind === 'resolved') return t('ev_resolved', Object.assign(p, { d: dur(ev.params.secs) }));
+    return t('ev_' + ev.kind, p);
+  }
+  const TAGS = { capacity: ['action', 'tag_action'], raised: ['alert', 'tag_alert'], action: ['action', 'tag_action'], ack: ['action', 'tag_action'], resolved: ['ok', 'tag_resolved'], manual_lane: ['action', 'tag_action'], lane2_opened: ['', 'tag_store'], lane2_closed: ['', 'tag_store'], lane_opened: ['', 'tag_store'], lane_closed: ['', 'tag_store'], entry_paused: ['action', 'tag_action'], cashier_sent: ['action', 'tag_action'], door_sent: ['action', 'tag_action'], floor_sent: ['action', 'tag_action'], door_control: ['action', 'tag_action'], entry_resumed: ['', 'tag_store'], staff_sent: ['action', 'tag_action'], group_guided: ['ok', 'tag_resolved'], it_alerted: ['action', 'tag_action'], camera_online: ['ok', 'tag_resolved'], scenario: ['', 'tag_system'], connected: ['', 'tag_system'], lost: ['', 'tag_system'] };
+  function renderHistory() {
+    const list = $('historyList');
+    if (!events.length) { list.innerHTML = `<div class="history-empty">${t('historyEmpty')}</div>`; return; }
+    list.innerHTML = '';
+    for (const ev of events.slice(0, 80)) {
+      const [cls, tag] = TAGS[ev.kind] || ['', 'tag_system'];
+      const row = document.createElement('div'); row.className = 'history-item';
+      row.innerHTML = `<span class="history-time"></span><span class="history-desc"></span><span class="tag ${cls}"></span>`;
+      row.children[0].textContent = hms(ev.t); row.children[1].textContent = evText(ev); row.children[2].textContent = t(tag);
+      list.appendChild(row);
+    }
+  }
+
+  function showSpill(sp) {
+    if (!sp) { $('replaySub').textContent = t('replayNone'); $('replayBtn').disabled = true; return; }
+    $('replaySub').textContent = replaying ? t('replayPlaying', { t: hms(replayAt) }) : sp.resolved_at ? t('replayHas', { from: hms(sp.started_at), to: hms(sp.resolved_at) }) : t('replayOngoing');
+    $('rStart').textContent = hms(sp.started_at);
+    $('rPeakQ').textContent = sp.peak.queue;
+    $('rPeakE').textContent = sp.peak.in_entrance;
+    $('rDetect').textContent = dur((sp.raised_at - sp.started_at) / 1000);
+    $('rDecide').textContent = sp.action_taken_at ? dur((sp.action_taken_at - sp.raised_at) / 1000) : '–';
+    $('rClear').textContent = sp.action_taken_at && sp.resolved_at ? dur((sp.resolved_at - sp.action_taken_at) / 1000) : '–';
+    $('replayBtn').disabled = false;
+  }
+
+  /* ════════════════════════════════════════════════════════════════════
+     5. COMPONENTS 2 AND 3
+        processing.js turns the raw camera detections into zone metrics (once per second),
+        alerts.js turns the zone metrics into alerts. This page only displays the results.
+     ════════════════════════════════════════════════════════════════════ */
+  const missing = !window.SmartFlowProcessing || !window.SmartFlowAlerts;
+  const alertEngine = missing ? null : SmartFlowAlerts.create();
+  const proc = missing ? null : SmartFlowProcessing.create({
+    onMetrics: m => onMetrics(m),
+    onLayout: l => { if (l.zones && l.zones.length) { ZONES = l.zones; drawStatic(); } },
+  });
+  const allAlerts = () => alertEngine ? alertEngine.list() : [];
+  // Store capacity: set by the store manager, remembered on this device; changing it is logged
+  (function () {
+    const inp = $('capInput');
+    let saved = 50; try { saved = +localStorage.getItem('sf-capacity') || 50; } catch (e) {}
+    inp.value = alertEngine ? alertEngine.setCapacity(saved) : saved;
+    inp.addEventListener('change', () => {
+      const v = Math.max(1, Math.min(500, Math.round(+inp.value || 50)));
+      inp.value = v; if (alertEngine) alertEngine.setCapacity(v);
+      try { localStorage.setItem('sf-capacity', String(v)); } catch (e) {}
+      addEvent({ t: latestT(), kind: 'capacity', params: { n: v } });
+      if (typeof sendCommand === 'function') sendCommand('set_capacity', v);   // the store (and its door staff) use the same limit
+      if (lastMetricsShown) showMetrics(lastMetricsShown);
+    });
+  })();
+  let lastSpill = null;
+  const latestT = () => buffer.length ? buffer[buffer.length - 1].t : Date.now();
+
+  /* ════════════════════════════════════════════════════════════════════
+     7. LIVE FEED from the camera demo (component 1) + commands back to it
+     ════════════════════════════════════════════════════════════════════ */
+  let bc = null;
+  // ?ch=<name>: same private channel as the camera demo on the one-page view
+  const FEED_CHANNEL = new URLSearchParams(location.search).get('ch') || 'smartflow-store-01';
+  try { bc = new BroadcastChannel(FEED_CHANNEL); } catch (e) { bc = null; }
+  const sendCommand = (action, value, extra) => { if (bc) bc.postMessage(Object.assign({ type: 'command', action, value }, extra || {})); };
+  let buffer = [], lastMsgAt = 0, connected = false, replaying = false, replayAt = null, replayTimer = null;
+
+  function onMetrics(m) {
+    buffer.push(m); if (buffer.length > 900) buffer.shift();
+    for (const { kind, alert: a } of alertEngine.evaluate(m)) {
+      if (kind === 'raised') {
+        addEvent({ t: a.raised_at, kind: 'raised', alert_type: a.type, alert_id: a.alert_id, params: { q: a.params.queue, n: a.params.in_entrance, w: a.params.waiting }, alert: a, get words() { return alertWords(this.alert); } });
+        if (a.type === 'queue_spill' && !replaying) lastSpill = a;
+        else if (a.type === 'queue_spill') pendingSpill = a;
+      } else {
+        addEvent({ t: a.resolved_at, kind: 'resolved', alert_type: a.type, alert_id: a.alert_id, params: { secs: (a.resolved_at - a.raised_at) / 1000 } });
+        if (!replaying) showAlerts(allAlerts(), a);
+      }
+    }
+    if (replaying) return;
+    showMetrics(m);
+    const recent = buffer.filter(f => m.t - f.t <= 120000);
+    setChart(recent);
+    const list = allAlerts(), res = list.filter(a => a.status === 'resolved').sort((a, b) => b.resolved_at - a.resolved_at)[0];
+    showAlerts(list, list.some(a => a.status !== 'resolved') ? null : (res && m.t - res.resolved_at < 15000 ? res : null));
+    showSpill(lastSpill);
+  }
+
+  function onMessage(msg) {
+    if (!msg || !msg.type || msg.type === 'command') return;
+    lastMsgAt = performance.now();
+    if (missing) return;
+    if (!connected) { connected = true; setConn(); addEvent({ t: msg.timestamp ? Date.parse(msg.timestamp) : latestT(), kind: 'connected' }); }
+    proc.ingest(msg);                                   // component 2 reads every camera message
+    if (msg.type === 'status' && msg.scenario) showScenario(msg.scenario, msg.situation || 'queue');
+    if (msg.type === 'staff') { setStaff(msg.staff); return; }
+    if (msg.type === 'scenario_event' && msg.event && msg.event.event_type === 'door_control') doorReady = true;   // door staff already controlling entry
+    if (msg.type === 'hello') {
+      buffer = []; alertEngine.reset(); lastSpill = null; pendingSpill = null; doorReady = false;
+      if (replaying) stopReplay();
+      showAlerts([]);
+    } else if (msg.type === 'scenario_event' && msg.event) {
+      const e = msg.event, tt = Date.parse(e.event_time);
+      // staff actions reported by the store (door staff, supervisor, IT): shown in the history so the response is visible
+      if (['entry_paused', 'entry_resumed', 'staff_sent', 'group_guided', 'it_alerted', 'camera_online', 'door_control'].includes(e.event_type)) {
+        const d = e.detail || '', cam = (/CAM-\d+/.exec(d) || [''])[0], by = (/\((operator|supervisor|door staff)\)/.exec(d) || [])[1];
+        let kind = e.event_type; const lane = (/Lane (\d+)/.exec(d) || [])[1];
+        if (kind === 'staff_sent') kind = /^Cashier/.test(d) ? 'cashier_sent' : /^Door/.test(d) ? 'door_sent' : 'floor_sent';
+        addEvent({ t: tt, kind, params: { cam, n: lane, by: by ? t('by_' + by.replace(' ', '_')) : '' } });
+      }
+      if (e.event_type === 'lane_opened' || e.event_type === 'lane_closed') {   // "Checkout Lane 3 opened (operator) · 3 of 4 open"
+        const mm = /Lane (\d+).*?(\d+) of (\d+)/.exec(e.detail || '') || [];
+        addEvent({ t: tt, kind: e.event_type, params: { n: mm[1] || '?', o: mm[2] || '?', t: mm[3] || LANES.length } });
+      }
+      else if (e.event_type === 'scenario_start') addEvent({ t: tt, kind: 'scenario', params: { s: e.detail } });
+      // queue_spill_start / _end are the simulator's answer key: not shown to the operator
+    }
+  }
+  if (bc) bc.onmessage = e => onMessage(e.data);
+
+  function setConn() {
+    const c = $('conn');
+    if (replaying) { c.className = 'conn replay'; c.textContent = t('connReplay'); }
+    else if (connected) { c.className = 'conn live'; c.textContent = t('connLive'); }
+    else { c.className = 'conn wait'; c.textContent = t('connWait'); }
+    $('floorOverlay').hidden = connected;
+  }
+  setInterval(() => {   // feed watchdog: no message for 4 s = feed lost
+    if (connected && performance.now() - lastMsgAt > 4000) { connected = false; setConn(); addEvent({ t: latestT(), kind: 'lost' }); }
+  }, 1000);
+
+  /* ---------- operator actions ---------- */
+  $('btnAction').addEventListener('click', () => {
+    const now = latestT(), r = alertEngine.takeAction(now);   // component 3 records the action and says what to send
+    if (!r) return;
+    sendCommand(r.command);
+    addEvent({ t: now, kind: 'action', alert_type: r.alert.type, alert_id: r.alert.alert_id, params: { action: r.alert.action_taken, s: Math.round((now - r.alert.raised_at) / 1000), next: r.alert.params.next_lane } });
+    showAlerts(allAlerts()); showSpill(lastSpill);
+  });
+  $('btnAck').addEventListener('click', () => {
+    const now = latestT(), r = alertEngine.acknowledge(now);
+    if (!r) return;
+    addEvent({ t: now, kind: 'ack', alert_type: r.alert.type, alert_id: r.alert.alert_id });
+    sendCommand('acknowledge', r.alert.type);         // Respond: acknowledging sends a staff member to help (cashier, door staff or floor staff)
+    showAlerts(allAlerts()); showSpill(lastSpill);
+  });
+  // Scenarios. 1 is a plain button; 2 (Spot) and 3 (Respond) open a menu of situations.
+  // To add a situation: add a line here, its name in both languages (sit_<id>), and its behaviour in the camera demo (SITUATIONS).
+  const SITUATIONS = ['queue', 'capacity', 'aisle', 'camera'];
+  const ddPick = { 2: 'queue', 3: 'queue' };       // last situation picked in each menu
+  let curScn = 1, curSit = 'queue';
+  const loadScenario = (n, s) => sendCommand('load_scenario', n, { situation: s, capacity: alertEngine ? alertEngine.rules.capacity : 50 });
+  document.querySelector('[data-scn="1"]').addEventListener('click', () => loadScenario(1, ddPick[2]));
+  // 3 Respond is only for the queue: the other situations are solved in 2 Spot by pressing Acknowledge (staff go and help)
+  document.querySelector('.seg > [data-scn="3"]').addEventListener('click', () => loadScenario(3, 'queue'));
+  function closeMenus(except) { document.querySelectorAll('.dd').forEach(dd => { if (dd !== except) { dd.querySelector('.dd-menu').hidden = true; dd.querySelector('.dd-btn').setAttribute('aria-expanded', 'false'); } }); }
+  function buildMenus() {
+    document.querySelectorAll('.dd').forEach(dd => {
+      const n = +dd.dataset.n, menu = dd.querySelector('.dd-menu');
+      menu.innerHTML = SITUATIONS.map((s, i) => `<li><button role="option" data-sit="${s}" aria-selected="${ddPick[n] === s}">${t('sit_' + s)}<small>${n}.${i + 1}</small></button></li>`).join('');
+      dd.querySelector('.dd-sit').textContent = t('sit_' + ddPick[n]);
+    });
+  }
+  function showScenario(n, s) {                     // highlight what the camera demo is running (also when started from the camera demo itself)
+    if (n === curScn && s === curSit && document.querySelector('.seg .active')) return;   // status arrives every second: only redraw on a change
+    curScn = n; curSit = s; if (n > 1) ddPick[n] = s;
+    document.querySelectorAll('.seg [data-scn]').forEach(b => b.classList.toggle('active', +b.dataset.scn === n));
+    buildMenus();
+  }
+  document.querySelectorAll('.dd').forEach(dd => {
+    const btn = dd.querySelector('.dd-btn'), menu = dd.querySelector('.dd-menu');
+    btn.addEventListener('click', e => { e.stopPropagation(); const open = menu.hidden; closeMenus(dd); menu.hidden = !open; btn.setAttribute('aria-expanded', String(open)); if (open) (menu.querySelector('[aria-selected="true"]') || menu.querySelector('button')).focus(); });
+    menu.addEventListener('click', e => {
+      const b = e.target.closest('[data-sit]'); if (!b) return;
+      const n = +dd.dataset.n; ddPick[n] = b.dataset.sit; closeMenus(); buildMenus(); btn.focus();
+      loadScenario(n, b.dataset.sit);
+    });
+    menu.addEventListener('keydown', e => {
+      const items = [...menu.querySelectorAll('button')], i = items.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length].focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+      else if (e.key === 'Escape') { closeMenus(); btn.focus(); }
+    });
+  });
+  document.addEventListener('click', e => { if (!e.target.closest('.dd')) closeMenus(); });
+  buildMenus();
+  // +1 / -1 counter at any time. If an alert is asking for another counter, +1 counts as acting on that alert.
+  $('lanePlus').addEventListener('click', () => {
+    const pending = allAlerts().find(a => a.status === 'active' && a.action === 'open_lane');
+    if (pending) { $('btnAction').click(); return; }
+    sendCommand('open_lane');
+    addEvent({ t: latestT(), kind: 'manual_lane', params: { act: t('lanePlus') } });
+  });
+  $('laneMinus').addEventListener('click', () => {
+    sendCommand('close_lane');
+    addEvent({ t: latestT(), kind: 'manual_lane', params: { act: t('laneMinus') } });
+  });
+
+  /* ---------- replay: plays the recorded seconds of the last spill at 4x ---------- */
+  let replaySpill = null, pendingSpill = null;
+  function startReplay() {
+    if (!lastSpill) return;
+    replaySpill = lastSpill;
+    const from = lastSpill.started_at - 8000, to = (lastSpill.resolved_at || (buffer.length ? buffer[buffer.length - 1].t : lastSpill.started_at)) + 3000;
+    const frames = buffer.filter(f => f.t >= from && f.t <= to);
+    if (!frames.length) return;
+    replaying = true; setConn(); $('replayBtn').lastElementChild.textContent = t('replayStop');
+    let i = 0;
+    replayTimer = setInterval(() => {
+      if (i >= frames.length) { stopReplay(); return; }
+      const f = frames[i++]; replayAt = f.t;
+      showMetrics(f); setChart(frames.slice(0, i)); showSpill(replaySpill); showReplayAlert(f);
+    }, 250);
+  }
+  // the alert card during a replay shows the spill alert as it looked at that moment (buttons hidden)
+  function showReplayAlert(f) {
+    const sp = replaySpill;
+    if (f.t < sp.raised_at) { showAlerts([]); return; }
+    if (sp.resolved_at && f.t >= sp.resolved_at) { showAlerts([], sp); return; }
+    const open = f.lanes.open ?? (f.lanes.lane2_open ? 2 : 1), total = f.lanes.total ?? LANES.length;
+    const view = Object.assign({}, sp, { params: { queue: f.queue.length, in_entrance: f.queue.in_entrance, waiting: f.desks.waiting, lanes_open: open, lanes_total: total, next_lane: Math.min(open + 1, total) },
+      status: sp.action_taken_at && f.t >= sp.action_taken_at ? 'actioned' : 'active',
+      recommendation: open < total ? 'reco_open_lane' : 'reco_all_open' });
+    showAlerts([view]);
+    $('btnAction').hidden = true; $('btnAck').hidden = true;
+  }
+  function stopReplay() {
+    clearInterval(replayTimer); replaying = false; replayAt = null; replaySpill = null; setConn();
+    if (pendingSpill) { lastSpill = pendingSpill; pendingSpill = null; }
+    $('replayBtn').lastElementChild.textContent = t('replayBtn');
+    if (buffer.length) { const m = buffer[buffer.length - 1]; showMetrics(m); setChart(buffer.filter(f => m.t - f.t <= 120000)); }
+    showAlerts(allAlerts()); showSpill(lastSpill);
+  }
+  $('replayBtn').addEventListener('click', () => replaying ? stopReplay() : startReplay());
+
+  /* ════════════════════════════════════════════════════════════════════
+     8. THEME AND LANGUAGE
+     ════════════════════════════════════════════════════════════════════ */
+  function applyLanguage(l) {
+    lang = l;
+    document.documentElement.lang = l;
+    document.querySelectorAll('[data-i18n]').forEach(n => { n.textContent = t(n.getAttribute('data-i18n')); });
+    document.querySelectorAll('#langToggle button').forEach(b => b.classList.toggle('active', b.dataset.lang === l));
+    labelStatic(); setConn(); renderHistory(); themeChart(); buildMenus();
+    if (lastMetricsShown) showMetrics(lastMetricsShown);
+    showAlerts(alertsShown); showSpill(lastSpill);
+    if (replaying) $('replayBtn').lastElementChild.textContent = t('replayStop');
+  }
+  $('langToggle').addEventListener('click', e => { const b = e.target.closest('button'); if (b) applyLanguage(b.dataset.lang); });
+  function applyTheme(th) {
+    if (th === 'dark') document.documentElement.setAttribute('data-theme', 'dark'); else document.documentElement.removeAttribute('data-theme');
+    document.querySelectorAll('#themeToggle button').forEach(x => x.classList.toggle('active', x.dataset.theme === th));
+    themeChart();
+  }
+  $('themeToggle').addEventListener('click', e => { const b = e.target.closest('button'); if (b) applyTheme(b.dataset.theme); });
+  // Inside the one-page demo the language and theme switches live in its top bar and change every tab at once,
+  // so this page hides its own switches and follows the top bar's messages.
+  if (window.parent !== window) { $('langToggle').hidden = true; $('themeToggle').hidden = true; }
+  window.addEventListener('message', e => {
+    if (e.origin !== location.origin) return;
+    const d = e.data || {};
+    if (d.type === 'sf-prefs') { if (d.lang && d.lang !== lang) applyLanguage(d.lang); if (d.theme) applyTheme(d.theme); }
+  });
+
+  drawStatic();
+  applyLanguage('en');
+  if (missing) $('floorOverlay').innerHTML = '<div><b>processing.js or alerts.js could not load</b><span>Put both files in the same folder as this page, then reload.</span></div>';
+})();
+</script>
+</body>
+</html>

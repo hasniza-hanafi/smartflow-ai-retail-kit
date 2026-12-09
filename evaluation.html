@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SmartFlow AI · Accuracy check</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<!-- The same processing and alert files the dashboard uses: this page scores exactly what the dashboard shows -->
+<script src="processing.js"></script>
+<script src="alerts.js"></script>
+<style>
+  /* Same U Mobile look as the dashboard: warm grey page, white cards, one orange.
+     Green / amber / red only mark how good a score is. */
+  :root {
+    --orange: #FF6A00; --orange-ink: #B34700; --orange-tint: #FFF3EA;
+    --page: #F5F5F7; --card: #FFFFFF; --alt: #F5F5F7; --ink: #1F1F1F; --ink2: #5E5E63; --muted: #6E6E73; --line: #E6E6EA;
+    --good: #13693E; --good-bg: #E2F3E8; --warn: #8A5A00; --warn-bg: #FFF4E0; --bad: #A61B1B; --bad-bg: #FDE4E4; --focus: #1F1F1F;
+  }
+  [data-theme="dark"] {   /* dark theme, switched from the one-page top bar; same colours as the dashboard's dark theme */
+    --orange-ink: #FF9A4D; --orange-tint: #3A2416;
+    --page: #141416; --card: #1F1F22; --alt: #2A2A2E; --ink: #F2F2F2; --ink2: #B4B4BA; --muted: #A0A0A6; --line: #2F2F34;
+    --good: #5FD394; --good-bg: #173323; --warn: #F5C25B; --warn-bg: #3A2C0C; --bad: #FF8A80; --bad-bg: #4A2020; --focus: #F2F2F2;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: Figtree, Arial, sans-serif; }
+  body { background: var(--page); color: var(--ink); padding: 16px 20px; line-height: 1.45; }
+  .wrap { max-width: 1440px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .wrap > *, .grid2 > *, .method > * { min-width: 0; }   /* wide tables scroll inside their card instead of widening the page */
+  button { font: inherit; cursor: pointer; }
+  button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+  /* header strip, like the dashboard top bar */
+  .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+    background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 16px; }
+  h1 { font-size: 1.35rem; font-weight: 800; letter-spacing: -.01em; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .conn { font-size: .78rem; font-weight: 700; padding: 4px 10px; border-radius: 6px; display: inline-flex; align-items: center; gap: 6px; background: var(--warn-bg); color: var(--warn); }
+  .conn::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #D48A00; }
+  .conn.live { background: var(--good-bg); color: var(--good); }
+  .conn.live::before { background: var(--good); }
+  .ctrls { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn { border: 1px solid var(--ink); background: var(--card); color: var(--ink); border-radius: 25px; padding: 8px 16px; min-height: 40px; font-size: .86rem; font-weight: 700; }
+  .btn:hover { background: var(--alt); }
+
+  /* the answer first: one plain sentence a judge can read out */
+  .verdict { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; display: grid; gap: 6px; }
+  .verdict .lbl { font-size: .82rem; font-weight: 700; color: var(--ink2); }
+  .verdict p { font-size: 1.15rem; font-weight: 700; max-width: 1000px; }
+  .verdict p b { color: var(--orange-ink); }
+  .verdict .how { font-size: .86rem; font-weight: 500; color: var(--ink2); max-width: 1000px; }
+
+  .tiles { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; }
+  .tile { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; display: flex; flex-direction: column; }
+  .tile .k { font-size: .82rem; font-weight: 700; color: var(--ink2); }
+  .tile .v { font-size: 2rem; font-weight: 800; line-height: 1.1; margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
+  .tile .v small { font-size: .9rem; font-weight: 600; color: var(--muted); margin-left: 3px; }
+  .tile .s { font-size: .8rem; color: var(--ink2); font-weight: 500; }
+  .pill { align-self: flex-start; font-size: .74rem; font-weight: 700; padding: 2px 8px; border-radius: 6px; margin-top: 8px; }
+  .pill.good { background: var(--good-bg); color: var(--good); } .pill.warn { background: var(--warn-bg); color: var(--warn); } .pill.bad { background: var(--bad-bg); color: var(--bad); }
+  .pill[hidden] { display: none; }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+  .card h2 { font-size: 1.05rem; font-weight: 800; }
+  .card .note { font-size: .8rem; color: var(--muted); font-weight: 500; margin: 2px 0 10px; }
+  .key { display: flex; gap: 16px; font-size: .78rem; font-weight: 600; color: var(--ink2); margin-bottom: 6px; flex-wrap: wrap; }
+  .key span { display: inline-flex; align-items: center; gap: 6px; }
+  .key i { width: 18px; height: 0; border-top: 3px solid var(--orange); display: inline-block; }
+  .key i.dash { border-top: 2px dashed var(--ink); }
+  .chart { height: 210px; position: relative; }
+  .tblwrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: .86rem; }
+  th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; vertical-align: top; }
+  th { font-size: .76rem; color: var(--ink2); font-weight: 700; }
+  td.empty { color: var(--ink2); text-align: left; padding: 14px 8px; font-weight: 500; }
+  td.ok { color: var(--good); font-weight: 700; } td.miss { color: var(--bad); font-weight: 700; }
+
+  .method { display: grid; grid-template-columns: 1.4fr 1fr; gap: 14px; }
+  .method ul { font-size: .86rem; color: var(--ink2); padding-left: 18px; display: grid; gap: 4px; }
+  .method b { color: var(--ink); }
+  .limit { background: var(--orange-tint); border-radius: 8px; padding: 12px 14px; font-size: .86rem; color: var(--ink); }
+  .limit h3 { font-size: .95rem; font-weight: 800; margin-bottom: 4px; }
+
+  @media (max-width: 1100px) { .tiles { grid-template-columns: repeat(3, 1fr); } .grid2, .method { grid-template-columns: 1fr; } }
+  @media (max-width: 640px) { body { padding: 10px; } .tiles { grid-template-columns: repeat(2, 1fr); } .tile .v { font-size: 1.6rem; } .verdict p { font-size: 1.02rem; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1><span data-tr>Accuracy check</span> <span class="conn" id="conn" role="status" aria-live="polite">Connecting to the camera demo</span></h1>
+    <div class="ctrls">
+      <button data-tr class="btn" id="dlBtn">Download scores (CSV)</button>
+      <button data-tr class="btn" id="resetBtn">Reset scores</button>
+    </div>
+  </header>
+
+  <section class="verdict" aria-live="polite">
+    <span class="lbl" id="vLbl" data-tr>Result so far</span>
+    <p id="verdict">Scoring starts as soon as shoppers move through the store.</p>
+    <span class="how" data-tr>Every second, SmartFlow's numbers, worked out only from noisy camera data, are checked against the true answer from the simulated store. The dashboard never sees the true answer, so this is a fair test.</span>
+  </section>
+
+  <div class="tiles">
+    <div class="tile"><div class="k" data-tr>People walking in</div><div class="v" id="tDoor">–</div><div class="s" id="tDoorS">counted vs real</div><span class="pill" id="tDoorP" hidden></span></div>
+    <div class="tile"><div class="k" data-tr>Checkout line size</div><div class="v" id="tQueue">–</div><div class="s" id="tQueueS">average miss</div><span class="pill" id="tQueueP" hidden></span></div>
+    <div class="tile"><div class="k" data-tr>Line blocking the entrance</div><div class="v" id="tEnt">–</div><div class="s" id="tEntS">average miss</div><span class="pill" id="tEntP" hidden></span></div>
+    <div class="tile"><div class="k" data-tr>Queue problems caught</div><div class="v" id="tCaught">–</div><div class="s" id="tCaughtS">missed and false alarms</div><span class="pill" id="tCaughtP" hidden></span></div>
+    <div class="tile"><div class="k" data-tr>Time to alert</div><div class="v" id="tDelay">–</div><div class="s" id="tDelayS">real problem → alert, includes a 3 s safety wait</div><span class="pill" id="tDelayP" hidden></span></div>
+    <div class="tile"><div class="k" data-tr>Staff reaction time</div><div class="v" id="tDecide">–</div><div class="s" id="tDecideS">alert → counter opened</div></div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h2 data-tr>Does the checkout line count match reality?</h2>
+      <p class="note" data-tr>Last 3 minutes, people standing in line.</p>
+      <div class="key"><span data-tr><i></i>SmartFlow (camera data)</span><span data-tr><i class="dash"></i>Real number</span></div>
+      <div class="chart"><canvas id="cQueue" role="img" aria-label="SmartFlow's checkout line count compared with the real number"></canvas></div>
+    </div>
+    <div class="card">
+      <h2 data-tr>Does it spot the line blocking the entrance?</h2>
+      <p class="note" data-tr>Last 3 minutes, people from the checkout line standing in the entrance walkway.</p>
+      <div class="key"><span data-tr><i></i>SmartFlow (camera data)</span><span data-tr><i class="dash"></i>Real number</span></div>
+      <div class="chart"><canvas id="cEnt" role="img" aria-label="SmartFlow's count of people blocking the entrance compared with the real number"></canvas></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 data-tr>Did opening more counters help?</h2>
+    <p class="note" data-tr>Each time staff opened another counter (+1 counter) from the dashboard. "Before" = average over the 20 s before; "after" = 10 to 30 s after (real numbers).</p>
+    <div class="tblwrap"><table>
+      <thead><tr><th data-tr>Counter opened</th><th data-tr>Alert at</th><th data-tr>Staff took</th><th data-tr>Blocking entrance, before</th><th data-tr>Blocking entrance, after</th><th data-tr>Checkout line, before → after</th><th data-tr>Entrance clear after</th></tr></thead>
+      <tbody id="impact"><tr><td class="empty" colspan="7" data-tr>No counter opened yet. Pick "2 Spot a queue" on the Store dashboard, wait for the alert, then press "+1 counter". One extra counter is usually not enough in the rush, so keep going until the entrance clears.</td></tr></tbody>
+    </table></div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h2 data-tr>Queue problems: real vs alerted</h2>
+      <p class="note" data-tr>A real problem is the checkout line reaching the entrance. Problems shorter than 5 s are not expected to raise an alert.</p>
+      <div class="tblwrap"><table>
+        <thead><tr><th data-tr>Started</th><th data-tr>Ended</th><th data-tr>Lasted</th><th data-tr>SmartFlow alert</th><th data-tr>Alert after</th></tr></thead>
+        <tbody id="spills"><tr><td class="empty" colspan="5" data-tr>No queue problem yet. Pick "2 Spot a queue" on the Store dashboard to create one.</td></tr></tbody>
+      </table></div>
+    </div>
+    <div class="card">
+      <h2 data-tr>All numbers side by side</h2>
+      <p class="note" data-tr>Since the last reset. Difference = SmartFlow minus real.</p>
+      <div class="tblwrap"><table>
+        <thead><tr><th data-tr>Measure</th><th data-tr>SmartFlow</th><th data-tr>Real</th><th data-tr>Difference</th></tr></thead>
+        <tbody id="counts"></tbody>
+      </table></div>
+    </div>
+  </div>
+
+  <div class="card method">
+    <div>
+      <h2 data-tr>How we score it</h2>
+      <p class="note" id="sample">No data yet.</p>
+      <ul>
+        <li data-tr><b>Counts:</b> every second, SmartFlow's numbers are paired with the real numbers from the same moment.</li>
+        <li data-tr><b>Camera switched off:</b> seconds when a camera is offline are left out of the count scores, because the dashboard already marks those counts as incomplete.</li>
+        <li data-tr><b>Queue problems caught:</b> a real problem lasting 5 s or more counts as caught if an alert came between 3 s before it began and 5 s after it ended. An alert with no real problem nearby is a false alarm.</li>
+        <li data-tr><b>Time to alert:</b> from the real start of the problem to the alert. SmartFlow waits 3 s on purpose, so one person stepping over the line does not set it off.</li>
+        <li data-tr><b>Staff reaction time:</b> from the alert to staff opening a counter on the dashboard.</li>
+      </ul>
+    </div>
+    <div class="limit">
+      <h3 data-tr>What this does not prove yet</h3>
+      <p data-tr>These scores come from our simulated store, where the true answer is known. Our settings were tuned on the same simulation, so a real store with different lighting, crowds and camera angles may score lower. The next step is a short pilot in one store, comparing SmartFlow with a staff hand count. Shoppers behave randomly, so scores also change from run to run.</p>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const pad = n => String(n).padStart(2, '0');
+  const hms = ms => { if (ms == null) return '–'; const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
+  const secs = s => (s == null || !isFinite(s)) ? '–' : `${Math.round(s)} s`;
+  const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+  const RULE = { minSpillS: 5, matchBeforeS: 3, matchAfterS: 5 };
+
+  // ---------- language and theme: chosen in the one-page top bar (on its own this page is English and light) ----------
+  let lang = 'en';
+  const M = (en, ms) => lang === 'ms' ? ms : en;
+  const MS = {   // fixed text on the page (English as written in the page → Malay)
+    'Accuracy check': 'Semakan ketepatan', 'Download scores (CSV)': 'Muat turun markah (CSV)', 'Reset scores': 'Set semula markah', 'Result so far': 'Keputusan setakat ini',
+    "Every second, SmartFlow's numbers, worked out only from noisy camera data, are checked against the true answer from the simulated store. The dashboard never sees the true answer, so this is a fair test.":
+      'Setiap saat, angka SmartFlow, yang dikira hanya daripada data kamera yang ada ralat, disemak dengan jawapan sebenar daripada kedai simulasi. Papan pemantauan tidak pernah melihat jawapan sebenar, jadi ini ujian yang adil.',
+    'People walking in': 'Orang masuk', 'Checkout line size': 'Saiz barisan kaunter', 'Line blocking the entrance': 'Barisan menghalang pintu masuk',
+    'Queue problems caught': 'Masalah barisan dikesan', 'Time to alert': 'Masa hingga amaran', 'Staff reaction time': 'Masa tindak balas staf',
+    'Does the checkout line count match reality?': 'Adakah kiraan barisan kaunter tepat?', 'Does it spot the line blocking the entrance?': 'Adakah ia mengesan barisan yang menghalang pintu masuk?',
+    'Did opening more counters help?': 'Adakah membuka lebih banyak kaunter membantu?', 'Queue problems: real vs alerted': 'Masalah barisan: sebenar vs amaran',
+    'All numbers side by side': 'Semua angka sebelah-menyebelah', 'How we score it': 'Cara kami memarkah', 'What this does not prove yet': 'Apa yang belum dibuktikan',
+    'Last 3 minutes, people standing in line.': '3 minit lepas, orang berdiri dalam barisan.',
+    'Last 3 minutes, people from the checkout line standing in the entrance walkway.': '3 minit lepas, orang dari barisan kaunter yang berdiri di laluan pintu masuk.',
+    'Each time staff opened another counter (+1 counter) from the dashboard. "Before" = average over the 20 s before; "after" = 10 to 30 s after (real numbers).':
+      'Setiap kali staf membuka kaunter lain (+1 kaunter) dari papan pemantauan. "Sebelum" = purata 20 s sebelum; "selepas" = 10 hingga 30 s selepas (angka sebenar).',
+    'A real problem is the checkout line reaching the entrance. Problems shorter than 5 s are not expected to raise an alert.':
+      'Masalah sebenar ialah barisan kaunter sampai ke pintu masuk. Masalah kurang daripada 5 s tidak dijangka mencetuskan amaran.',
+    'Since the last reset. Difference = SmartFlow minus real.': 'Sejak set semula terakhir. Beza = SmartFlow tolak sebenar.',
+    '<i></i>SmartFlow (camera data)': '<i></i>SmartFlow (data kamera)', '<i class="dash"></i>Real number': '<i class="dash"></i>Angka sebenar',
+    'Counter opened': 'Kaunter dibuka', 'Alert at': 'Amaran pada', 'Staff took': 'Masa staf', 'Blocking entrance, before': 'Menghalang pintu masuk, sebelum',
+    'Blocking entrance, after': 'Menghalang pintu masuk, selepas', 'Checkout line, before → after': 'Barisan kaunter, sebelum → selepas', 'Entrance clear after': 'Pintu masuk lapang selepas',
+    'Started': 'Bermula', 'Ended': 'Tamat', 'Lasted': 'Tempoh', 'SmartFlow alert': 'Amaran SmartFlow', 'Alert after': 'Amaran selepas',
+    'Measure': 'Ukuran', 'Real': 'Sebenar', 'Difference': 'Beza',
+    'No counter opened yet. Pick "2 Spot a queue" on the Store dashboard, wait for the alert, then press "+1 counter". One extra counter is usually not enough in the rush, so keep going until the entrance clears.':
+      'Belum ada kaunter dibuka. Pilih "2 Kesan barisan" di papan pemantauan, tunggu amaran, kemudian tekan "+1 kaunter". Satu kaunter tambahan biasanya tidak cukup semasa sibuk, jadi teruskan sehingga pintu masuk lapang.',
+    'No queue problem yet. Pick "2 Spot a queue" on the Store dashboard to create one.': 'Belum ada masalah barisan. Pilih "2 Kesan barisan" di papan pemantauan untuk menghasilkannya.',
+    "<b>Counts:</b> every second, SmartFlow's numbers are paired with the real numbers from the same moment.": '<b>Kiraan:</b> setiap saat, angka SmartFlow dipadankan dengan angka sebenar pada saat yang sama.',
+    '<b>Camera switched off:</b> seconds when a camera is offline are left out of the count scores, because the dashboard already marks those counts as incomplete.': '<b>Kamera dimatikan:</b> saat ketika kamera luar talian tidak dikira dalam skor kiraan, kerana papan pemantauan sudah menandakan kiraan itu tidak lengkap.',
+    '<b>Queue problems caught:</b> a real problem lasting 5 s or more counts as caught if an alert came between 3 s before it began and 5 s after it ended. An alert with no real problem nearby is a false alarm.':
+      '<b>Masalah barisan dikesan:</b> masalah sebenar selama 5 s atau lebih dikira dikesan jika amaran datang antara 3 s sebelum ia bermula dan 5 s selepas ia tamat. Amaran tanpa masalah sebenar berhampiran ialah amaran palsu.',
+    '<b>Time to alert:</b> from the real start of the problem to the alert. SmartFlow waits 3 s on purpose, so one person stepping over the line does not set it off.':
+      '<b>Masa hingga amaran:</b> dari permulaan sebenar masalah hingga amaran. SmartFlow sengaja menunggu 3 s, supaya seorang yang melangkah melepasi garisan tidak mencetuskannya.',
+    '<b>Staff reaction time:</b> from the alert to staff opening a counter on the dashboard.': '<b>Masa tindak balas staf:</b> dari amaran hingga staf membuka kaunter di papan pemantauan.',
+    'These scores come from our simulated store, where the true answer is known. Our settings were tuned on the same simulation, so a real store with different lighting, crowds and camera angles may score lower. The next step is a short pilot in one store, comparing SmartFlow with a staff hand count. Shoppers behave randomly, so scores also change from run to run.':
+      'Markah ini datang daripada kedai simulasi kami, di mana jawapan sebenar diketahui. Tetapan kami dilaraskan pada simulasi yang sama, jadi kedai sebenar dengan pencahayaan, keramaian dan sudut kamera yang berbeza mungkin mendapat markah lebih rendah. Langkah seterusnya ialah percubaan ringkas di satu kedai, membandingkan SmartFlow dengan kiraan tangan staf. Pembeli bergerak secara rawak, jadi markah juga berubah setiap kali.',
+  };
+  function applyLang(l) {
+    lang = l === 'ms' ? 'ms' : 'en'; document.documentElement.lang = lang;
+    document.querySelectorAll('[data-tr]').forEach(el => { if (el.dataset.en == null) el.dataset.en = el.innerHTML; el.innerHTML = lang === 'ms' ? (MS[el.dataset.en] ?? el.dataset.en) : el.dataset.en; });
+    setConn(); render();
+  }
+  function applyTheme(th) {
+    const dark = th === 'dark';
+    if (dark) document.documentElement.setAttribute('data-theme', 'dark'); else document.documentElement.removeAttribute('data-theme');
+    for (const c of [cQ, cE]) if (c) {
+      c.data.datasets[1].borderColor = dark ? '#F2F2F2' : '#1F1F1F';
+      c.options.scales.x.ticks.color = c.options.scales.y.ticks.color = dark ? '#B4B4BA' : '#5E5E63';
+      c.options.scales.y.grid.color = dark ? '#2F2F34' : '#ECECF0';
+      c.update();
+    }
+  }
+  window.addEventListener('message', e => {
+    if (e.origin !== location.origin) return;
+    const d = e.data || {};
+    if (d.type === 'sf-prefs') { if (d.lang) applyLang(d.lang); if (d.theme) applyTheme(d.theme); }
+  });
+
+  if (!window.SmartFlowProcessing || !window.SmartFlowAlerts) { $('conn').textContent = 'processing.js or alerts.js missing'; return; }
+
+  let proc, alerts, truth, pairs, runs, cur, spills, alertList, actions, connected = false, lastMsg = 0;
+  function resetAll() {
+    truth = []; pairs = []; runs = []; spills = []; alertList = []; actions = [];
+    cur = { estIn: 0, trueIn: 0, estOut: 0, trueOut: 0 };
+    proc = SmartFlowProcessing.create({ onMetrics });
+    alerts = SmartFlowAlerts.create();
+    render();
+  }
+
+  function latestTruth(t) {   // real status sample closest to time t (within 1 s)
+    for (let i = truth.length - 1; i >= 0 && i >= truth.length - 10; i--) if (Math.abs(truth[i].t - t) <= 1000) return truth[i];
+    return null;
+  }
+  function onMetrics(m) {
+    for (const c of alerts.evaluate(m)) if (c.kind === 'raised' && c.alert.type === 'queue_spill') alertList.push({ raised: c.alert.raised_at, started: c.alert.started_at });
+    const tr = latestTruth(m.t);
+    cur.estIn = m.store.entries; cur.estOut = m.store.exits;
+    if (tr && !m.store.partial) {   // seconds with a camera switched off are left out: the system knows those counts are incomplete
+      pairs.push({ t: m.t, estQ: m.queue.length, trueQ: tr.queue_standing, estE: m.queue.in_entrance, trueE: tr.queue_in_entrance,
+                   estDW: m.desks.waiting, trueDW: tr.desk_waiting, estDB: m.desks.busy, trueDB: tr.desks_busy, estIn: m.store.entries, trueIn: tr.entries });
+      if (pairs.length > 20000) pairs.shift();
+    }
+  }
+
+  function onMessage(msg) {
+    if (!msg || !msg.type || msg.type === 'command') return;
+    lastMsg = performance.now();
+    if (!connected) { connected = true; setConn(); }
+    if (msg.type === 'hello') {                       // a new run: bank the door counts of the last one
+      if (cur.trueIn || cur.estIn) runs.push(Object.assign({}, cur));
+      cur = { estIn: 0, trueIn: 0, estOut: 0, trueOut: 0 };
+      alerts.reset();
+      for (const s of spills) if (!s.end) s.end = s.lastSeen || s.start;
+    }
+    if (msg.type === 'status') {
+      const t = Date.parse(msg.timestamp);
+      truth.push({ t, entries: msg.entries, exits: msg.exits, queue_standing: msg.queue_standing ?? msg.queue_length, queue_length: msg.queue_length,
+                   queue_in_entrance: msg.queue_in_entrance, desk_waiting: msg.desk_waiting, desks_busy: msg.desks_busy });
+      if (truth.length > 20000) truth.shift();
+      cur.trueIn = msg.entries; cur.trueOut = msg.exits;
+      for (const s of spills) if (!s.end) s.lastSeen = t;
+    }
+    if (msg.type === 'scenario_event' && msg.event) {
+      const e = msg.event, t = Date.parse(e.event_time);
+      if (e.event_type === 'queue_spill_start') spills.push({ start: t, end: null });
+      if (e.event_type === 'queue_spill_end') { const s = spills.filter(x => !x.end).pop(); if (s) s.end = t; }
+      if ((e.event_type === 'lane_opened' || e.event_type === 'lane2_opened') && /operator/.test(e.detail)) actions.push({ t, lane: (/Lane (\d+)/.exec(e.detail) || [])[1] });
+    }
+    proc.ingest(msg);
+  }
+  // ?ch=<name>: the one-page demo gives each visit its own private feed, shared by the camera demo, dashboard and this page
+  const FEED_CHANNEL = new URLSearchParams(location.search).get('ch') || 'smartflow-store-01';
+  try { const bc = new BroadcastChannel(FEED_CHANNEL); bc.onmessage = e => onMessage(e.data); } catch (e) { $('conn').textContent = 'Live feed not supported in this browser'; }
+
+  function setConn() { const c = $('conn'); c.className = 'conn' + (connected ? ' live' : ''); c.textContent = connected ? M('Live · scoring', 'Langsung · memarkah') : M('Connecting to the camera demo', 'Menyambung ke demo kamera'); }
+  setInterval(() => { if (connected && performance.now() - lastMsg > 4000) { connected = false; setConn(); } }, 1000);
+
+  // ---------- scoring ----------
+  function matchSpills() {
+    const now = truth.length ? truth[truth.length - 1].t : 0, used = new Set();
+    const rows = spills.map(s => {
+      const end = s.end || now, dur = (end - s.start) / 1000;
+      const i = alertList.findIndex((a, k) => !used.has(k) && a.raised >= s.start - RULE.matchBeforeS * 1000 && a.raised <= end + RULE.matchAfterS * 1000);
+      if (i >= 0) used.add(i);
+      return { start: s.start, end: s.end, dur, alert: i >= 0 ? alertList[i] : null, expected: dur >= RULE.minSpillS };
+    });
+    const falseAlerts = alertList.filter((a, k) => !used.has(k) && !spills.some(s => a.raised >= s.start - RULE.matchBeforeS * 1000 && a.raised <= (s.end || now) + RULE.matchAfterS * 1000));
+    return { rows, falseAlerts };
+  }
+  function avgIn(from, to, key) { const v = truth.filter(x => x.t >= from && x.t <= to).map(x => x[key]); return v.length ? mean(v) : null; }
+  const people = n => `${n.toFixed(1)} ${M(Math.abs(n - 1) < 0.05 ? 'person' : 'people', 'orang')}`;
+
+  function setPill(id, cls, text) { const p = $(id); p.hidden = !text; p.className = 'pill ' + cls; p.textContent = text; }
+  function cellRow(tb, cells, cls = []) {
+    const tr = document.createElement('tr');
+    cells.forEach((c, i) => { const td = document.createElement('td'); td.textContent = c; if (cls[i]) td.className = cls[i]; tr.appendChild(td); });
+    tb.appendChild(tr);
+  }
+  function render() {
+    // door counts over all runs
+    const all = runs.concat([cur]);
+    const estIn = all.reduce((a, r) => a + r.estIn, 0), trueIn = all.reduce((a, r) => a + r.trueIn, 0);
+    const estOut = all.reduce((a, r) => a + r.estOut, 0), trueOut = all.reduce((a, r) => a + r.trueOut, 0);
+    const of = M('of', 'daripada'), ppl = M('people', 'orang');
+    $('tDoor').innerHTML = trueIn ? `${estIn}<small>${of} ${trueIn}</small>` : '–';
+    const doorErr = trueIn ? Math.abs(estIn - trueIn) / trueIn : null;
+    $('tDoorS').textContent = trueIn ? M(`counted vs real · ${(doorErr * 100).toFixed(1)}% off`, `dikira vs sebenar · tersasar ${(doorErr * 100).toFixed(1)}%`) : M('counted vs real', 'dikira vs sebenar');
+    setPill('tDoorP', doorErr == null ? '' : doorErr <= 0.05 ? 'good' : doorErr <= 0.10 ? 'warn' : 'bad', doorErr == null ? '' : doorErr <= 0.05 ? M('within 5%', 'dalam 5%') : doorErr <= 0.10 ? M('within 10%', 'dalam 10%') : M('over 10% off', 'tersasar lebih 10%'));
+
+    const qErr = mean(pairs.map(p => Math.abs(p.estQ - p.trueQ))), eErr = mean(pairs.map(p => Math.abs(p.estE - p.trueE)));
+    const trueQAvg = mean(pairs.map(p => p.trueQ));
+    const near = e => e <= 1 ? M('within 1 person', 'dalam 1 orang') : e <= 2 ? M('within 2 people', 'dalam 2 orang') : M('over 2 people off', 'tersasar lebih 2 orang');
+    $('tQueue').innerHTML = qErr == null ? '–' : `±${qErr.toFixed(1)}<small>${ppl}</small>`;
+    $('tQueueS').textContent = qErr == null ? M('average miss', 'purata tersasar') : M(`average miss · real line averaged ${trueQAvg.toFixed(1)}`, `purata tersasar · purata barisan sebenar ${trueQAvg.toFixed(1)}`);
+    setPill('tQueueP', qErr == null ? '' : qErr <= 1 ? 'good' : qErr <= 2 ? 'warn' : 'bad', qErr == null ? '' : near(qErr));
+    $('tEnt').innerHTML = eErr == null ? '–' : `±${eErr.toFixed(1)}<small>${ppl}</small>`;
+    $('tEntS').textContent = M('average miss', 'purata tersasar');
+    setPill('tEntP', eErr == null ? '' : eErr <= 1 ? 'good' : eErr <= 2 ? 'warn' : 'bad', eErr == null ? '' : near(eErr));
+
+    const { rows, falseAlerts } = matchSpills();
+    const expected = rows.filter(r => r.expected), caught = expected.filter(r => r.alert), missed = expected.length - caught.length;
+    $('tCaught').innerHTML = expected.length ? `${caught.length}<small>${of} ${expected.length}</small>` : '–';
+    $('tCaughtS').textContent = M(`${missed} missed · ${falseAlerts.length} false alarm${falseAlerts.length === 1 ? '' : 's'}`, `${missed} terlepas · ${falseAlerts.length} amaran palsu`);
+    setPill('tCaughtP', !expected.length ? '' : missed === 0 && falseAlerts.length === 0 ? 'good' : missed === 0 ? 'warn' : 'bad', !expected.length ? '' : missed === 0 && falseAlerts.length === 0 ? M('all caught, no false alarms', 'semua dikesan, tiada amaran palsu') : missed === 0 ? M('all caught', 'semua dikesan') : M(`${missed} missed`, `${missed} terlepas`));
+    const delays = caught.map(r => (r.alert.raised - r.start) / 1000).filter(d => d >= -RULE.matchBeforeS);
+    const dAvg = mean(delays);
+    $('tDelay').textContent = dAvg == null ? '–' : secs(dAvg);
+    $('tDelayS').textContent = M('real problem → alert, includes a 3 s safety wait', 'masalah sebenar → amaran, termasuk tunggu keselamatan 3 s');
+    setPill('tDelayP', dAvg == null ? '' : dAvg <= 10 ? 'good' : dAvg <= 20 ? 'warn' : 'bad', dAvg == null ? '' : dAvg <= 10 ? M('under 10 s', 'bawah 10 s') : dAvg <= 20 ? M('under 20 s', 'bawah 20 s') : M('over 20 s', 'lebih 20 s'));
+
+    // interventions
+    const now = truth.length ? truth[truth.length - 1].t : 0;
+    const imp = actions.map(a => {
+      const al = alertList.filter(x => x.raised <= a.t).pop();
+      const sp = spills.find(s => s.start <= a.t + 1000 && (!s.end || s.end >= a.t - 1000));
+      return { t: a.t, lane: a.lane, raised: al ? al.raised : null, decide: al ? (a.t - al.raised) / 1000 : null,
+        before: avgIn(a.t - 20000, a.t, 'queue_in_entrance'), after: now >= a.t + 30000 ? avgIn(a.t + 10000, a.t + 30000, 'queue_in_entrance') : null,
+        qBefore: avgIn(a.t - 20000, a.t, 'queue_length'), qAfter: now >= a.t + 30000 ? avgIn(a.t + 10000, a.t + 30000, 'queue_length') : null,
+        clear: sp && sp.end ? (sp.end - a.t) / 1000 : null, measuring: now < a.t + 30000 };
+    });
+    const dec = mean(imp.map(i => i.decide).filter(v => v != null));
+    $('tDecide').textContent = dec == null ? '–' : secs(dec);
+    $('tDecideS').textContent = imp.length ? M(`alert → counter opened, average of ${imp.length}`, `amaran → kaunter dibuka, purata ${imp.length}`) : M('alert → counter opened', 'amaran → kaunter dibuka');
+    const ib = $('impact');
+    if (imp.length) {
+      ib.innerHTML = '';
+      const f = v => v == null ? '–' : v.toFixed(1), ms = M('measuring…', 'mengukur…');
+      for (const i of imp.slice().reverse())
+        cellRow(ib, [(i.lane ? M('Lane ', 'Kaunter ') + i.lane + ' · ' : '') + hms(i.t), hms(i.raised), secs(i.decide), f(i.before), i.measuring ? ms : f(i.after),
+          i.measuring ? `${f(i.qBefore)} → ${ms}` : `${f(i.qBefore)} → ${f(i.qAfter)}`, i.clear == null ? (i.measuring ? ms : '–') : secs(i.clear)]);
+    }
+    // spills table
+    const sb = $('spills');
+    if (rows.length || falseAlerts.length) {
+      sb.innerHTML = '';
+      for (const r of rows.slice().reverse().slice(0, 12)) {
+        const status = r.alert ? M(`caught · ${hms(r.alert.raised)}`, `dikesan · ${hms(r.alert.raised)}`) : r.expected ? M('missed', 'terlepas') : M('too short to alert', 'terlalu singkat untuk amaran');
+        cellRow(sb, [hms(r.start), r.end ? hms(r.end) : M('still going', 'masih berlaku'), secs(r.dur), status, r.alert ? secs((r.alert.raised - r.start) / 1000) : '–'],
+          [null, null, null, r.alert ? 'ok' : r.expected ? 'miss' : null]);
+      }
+      for (const a of falseAlerts.slice(-5)) cellRow(sb, ['–', '–', '–', M(`false alarm · ${hms(a.raised)}`, `amaran palsu · ${hms(a.raised)}`), '–'], [null, null, null, 'miss']);
+    } else sb.innerHTML = `<tr><td class="empty" colspan="5">${M('No queue problem yet. Pick "2 Spot a queue" on the Store dashboard to create one.', 'Belum ada masalah barisan. Pilih "2 Kesan barisan" di papan pemantauan untuk menghasilkannya.')}</td></tr>`;
+    // counts summary
+    const dw = mean(pairs.map(p => p.estDW - p.trueDW)), db = mean(pairs.map(p => p.estDB - p.trueDB));
+    const q = mean(pairs.map(p => p.estQ - p.trueQ)), e = mean(pairs.map(p => p.estE - p.trueE));
+    const f1 = v => { if (v == null) return '–'; const r = Math.round(v * 10) / 10; return (r > 0 ? '+' : r < 0 ? '' : '') + (r === 0 ? '0.0' : r.toFixed(1)); };
+    const avg = k => mean(pairs.map(p => p[k]))?.toFixed(1) ?? '–';
+    const cb = $('counts'); cb.innerHTML = '';
+    for (const r of [
+      [M('Walked in', 'Masuk'), estIn, trueIn, trueIn ? f1(estIn - trueIn) : '–'],
+      [M('Walked out', 'Keluar'), estOut, trueOut, trueOut ? f1(estOut - trueOut) : '–'],
+      [M('Checkout line, average', 'Barisan kaunter, purata'), avg('estQ'), avg('trueQ'), f1(q)],
+      [M('Line blocking entrance, average', 'Barisan menghalang pintu masuk, purata'), avg('estE'), avg('trueE'), f1(e)],
+      [M('Waiting for a desk, average', 'Menunggu kaunter perundingan, purata'), avg('estDW'), avg('trueDW'), f1(dw)],
+      [M('Desks busy, average', 'Kaunter perundingan sibuk, purata'), avg('estDB'), avg('trueDB'), f1(db)],
+    ]) cellRow(cb, r);
+
+    // how much data the scores rest on: small samples should not be oversold
+    const mins = pairs.length ? (pairs[pairs.length - 1].t - pairs[0].t) / 60000 : 0;
+    $('sample').textContent = pairs.length ? M(`Based on ${mins.toFixed(1)} min of store time (${pairs.length} one-second checks), ${trueIn} people walking in and ${expected.length} queue problem${expected.length === 1 ? '' : 's'}.`,
+      `Berdasarkan ${mins.toFixed(1)} minit masa kedai (${pairs.length} semakan sesaat), ${trueIn} orang masuk dan ${expected.length} masalah barisan.`) : M('No data yet.', 'Belum ada data.');
+
+    // the answer first, in one sentence
+    const parts = [];
+    if (trueIn) parts.push(estIn === trueIn ? M(`every walk-in counted (<b>${estIn} of ${trueIn}</b>)`, `setiap orang masuk dikira (<b>${estIn} daripada ${trueIn}</b>)`)
+                                           : M(`<b>${estIn} of ${trueIn}</b> walk-ins counted (${(doorErr * 100).toFixed(1)}% off)`, `<b>${estIn} daripada ${trueIn}</b> orang masuk dikira (tersasar ${(doorErr * 100).toFixed(1)}%)`));
+    if (qErr != null) parts.push(qErr < 0.05 ? M('checkout line count <b>matched exactly</b>', 'kiraan barisan kaunter <b>tepat sekali</b>') : M(`checkout line within <b>${people(qErr)}</b> on average`, `barisan kaunter dalam lingkungan <b>${people(qErr)}</b> secara purata`));
+    if (expected.length) parts.push(missed === 0
+      ? M(`<b>${caught.length} of ${expected.length}</b> queue problem${expected.length === 1 ? '' : 's'} caught${dAvg != null ? ` in about ${Math.round(dAvg)} s` : ''}${falseAlerts.length ? `, ${falseAlerts.length} false alarm${falseAlerts.length === 1 ? '' : 's'}` : ', no false alarms'}`,
+          `<b>${caught.length} daripada ${expected.length}</b> masalah barisan dikesan${dAvg != null ? ` dalam kira-kira ${Math.round(dAvg)} s` : ''}${falseAlerts.length ? `, ${falseAlerts.length} amaran palsu` : ', tiada amaran palsu'}`)
+      : M(`<b>${caught.length} of ${expected.length}</b> queue problems caught, ${missed} missed`, `<b>${caught.length} daripada ${expected.length}</b> masalah barisan dikesan, ${missed} terlepas`));
+    $('verdict').innerHTML = parts.length ? parts.join(', ').replace(/^./, c => c.toUpperCase()) + '.'
+      : (connected ? M('Collecting data. Scores appear after a few seconds of shoppers moving through the store.', 'Mengumpul data. Markah muncul selepas beberapa saat pembeli bergerak di kedai.')
+                   : M('Scoring starts as soon as the camera demo is running.', 'Pemarkahan bermula sebaik sahaja demo kamera berjalan.'));
+    if (parts.length && !expected.length) $('verdict').innerHTML += ` <span class="how">${M('Pick "2 Spot a queue" on the Store dashboard to test the queue alerts too.', 'Pilih "2 Kesan barisan" di papan pemantauan untuk menguji amaran barisan juga.')}</span>`;
+    renderCharts();
+  }
+
+  // ---------- charts ----------
+  const mk = id => !window.Chart ? null : new Chart($(id).getContext('2d'), {
+    type: 'line', data: { labels: [], datasets: [
+      { label: 'SmartFlow (camera data)', data: [], borderColor: '#FF6A00', borderWidth: 2.5, pointRadius: 0, tension: .2 },
+      { label: 'Real number', data: [], borderColor: '#1F1F1F', borderDash: [6, 4], borderWidth: 1.8, pointRadius: 0, tension: .2 },
+    ] },
+    options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { display: false }, tooltip: { titleFont: { family: 'Figtree' }, bodyFont: { family: 'Figtree' } } },
+      scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 6, maxRotation: 0, color: '#5E5E63', font: { family: 'Figtree', size: 11 } } },
+                y: { beginAtZero: true, suggestedMax: 8, grid: { color: '#ECECF0' }, ticks: { precision: 0, color: '#5E5E63', font: { family: 'Figtree', size: 11 } } } } },
+  });
+  const cQ = mk('cQueue'), cE = mk('cEnt');
+  if (!window.Chart) for (const id of ['cQueue', 'cEnt']) $(id).parentElement.innerHTML = '<p class="note" style="padding:80px 0;text-align:center">The chart library could not load (no internet). The scores above still work.</p>';
+  function renderCharts() {
+    if (!cQ || !pairs.length) return;
+    const last = pairs[pairs.length - 1].t, win = pairs.filter(p => last - p.t <= 180000);
+    for (const [c, a, b] of [[cQ, 'estQ', 'trueQ'], [cE, 'estE', 'trueE']]) {
+      c.data.labels = win.map(p => hms(p.t)); c.data.datasets[0].data = win.map(p => p[a]); c.data.datasets[1].data = win.map(p => p[b]); c.update();
+    }
+  }
+
+  // ---------- download ----------
+  $('dlBtn').addEventListener('click', () => {
+    const head = 'time,counted_line,true_line,counted_in_entrance,true_in_entrance,counted_desk_waiting,true_desk_waiting,counted_desks_busy,true_desks_busy,counted_walked_in,true_walked_in';
+    const iso = ms => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
+    const lines = [head, ...pairs.map(p => [iso(p.t), p.estQ, p.trueQ, p.estE, p.trueE, p.estDW, p.trueDW, p.estDB, p.trueDB, p.estIn, p.trueIn].join(','))];
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
+    const d = new Date(); a.download = `smartflow_accuracy_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.csv`;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  });
+  $('resetBtn').addEventListener('click', resetAll);
+
+  resetAll();
+  setInterval(render, 1000);
+})();
+</script>
+</body>
+</html>

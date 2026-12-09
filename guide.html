@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SmartFlow AI Retail Kit · Demo</title>
+<style>
+  :root { --page:#F5F5F7; --card:#fff; --ink:#1F1F1F; --ink2:#5E5E63; --line:#E6E6EA; --orange:#FF6A00; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; background: var(--page); color: var(--ink); min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
+  main { max-width: 860px; width: 100%; background: var(--card); border-radius: 20px; padding: 36px 40px; box-shadow: 0 10px 30px rgba(0,0,0,.06); }
+  h1 { font-size: 2rem; font-weight: 800; letter-spacing: -.02em; }
+  h1 em { font-style: normal; color: #E85D00; }
+  .lead { font-size: 1.05rem; color: var(--ink2); margin: 8px 0 26px; line-height: 1.5; }
+  .open { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 26px; }
+  .open a { display: block; text-decoration: none; color: var(--ink); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; transition: border-color .15s; }
+  .open a:hover, .open a:focus-visible { border-color: var(--ink); outline: none; }
+  .open a.primary { background: var(--orange); border-color: var(--orange); }
+  .open a.primary:hover { border-color: var(--ink); }
+  .open b { display: block; font-size: 1.1rem; margin-bottom: 4px; }
+  .open span { font-size: .9rem; color: var(--ink); opacity: .8; }
+  h2 { font-size: 1.05rem; font-weight: 700; margin: 22px 0 10px; }
+  ol { padding-left: 20px; line-height: 1.7; color: var(--ink); }
+  table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--ink2); font-weight: 600; font-size: .8rem; text-transform: uppercase; letter-spacing: .03em; }
+  code { font-size: .85em; background: var(--page); padding: 1px 6px; border-radius: 4px; }
+  .note { margin-top: 18px; font-size: .85rem; color: var(--ink2); }
+  @media (max-width: 640px) { main { padding: 24px; } .open { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Smart<em>Flow</em> AI Retail Kit</h1>
+  <p class="lead">Cameras, an edge gateway and a 5G router that turn anonymous visitor movement into live alerts and store insights. This demo runs a simulated phone store end to end.</p>
+
+  <div class="open">
+    <a class="primary" href="smartflow-footfall.html" target="_blank" rel="noopener"><b>1. Open the camera demo</b><span>Five simulated store cameras producing live data</span></a>
+    <a href="storeoperationsdashboard.html" target="_blank" rel="noopener"><b>2. Open the store dashboard</b><span>Live numbers, floor plan, alerts and replay</span></a>
+  </div>
+
+  <h2>How to run the demo</h2>
+  <ol>
+    <li>Open both pages above. Keep the camera demo open in its own tab: it feeds the dashboard.</li>
+    <li>On the dashboard, press <b>1 Flow</b> for an ordinary day, then <b>2 Queue</b> to start a rush.</li>
+    <li>When the checkout line spills into the Entrance, the dashboard raises an alert. Press <b>+1 counter</b> to open the next of 4 counters; keep going until the line clears, and use <b>-1 counter</b> to close them again.</li>
+    <li>Press <b>Replay spill</b> to play the incident back with its timing: alert raised, operator decision, line cleared.</li>
+  </ol>
+
+  <h2>Other situations to try</h2>
+  <ol>
+    <li><b>A group blocking a walkway:</b> in the camera demo press <b>Group gathers in the main aisle</b> (or key G). After 20 seconds the dashboard raises "Walkway blocked" and circles the group.</li>
+    <li><b>A camera stops working:</b> in the camera demo press <b>Switch off</b> next to a camera. The dashboard raises "Camera offline", hatches that zone grey, shows counts as a minimum and pauses alerts for that zone.</li>
+    <li><b>Overcrowding:</b> on the dashboard, lower <b>Store capacity</b> in the "Inside now" card (for example to 15). It warns from 90% and turns red over 100%.</li>
+  </ol>
+
+  <h2>What each part does</h2>
+  <table>
+    <tr><th>Component</th><th>File</th><th>Role</th></tr>
+    <tr><td>1. Camera capture &amp; 5G uplink</td><td><code>smartflow-footfall.html</code></td><td>Simulated shoppers and cameras; sends raw, imperfect detections live; downloads with ground truth</td></tr>
+    <tr><td>2. Processing engine</td><td><code>processing.js</code></td><td>Turns noisy detections into door counts, line length, people in the Entrance, desk waiting</td></tr>
+    <tr><td>3. Alerts &amp; recommendations</td><td><code>alerts.js</code></td><td>Raises explained alerts with a recommended action and tracks how they are handled</td></tr>
+    <tr><td>4. Store dashboard</td><td><code>storeoperationsdashboard.html</code></td><td>Displays it all and sends the operator's action back to the store</td></tr>
+  </table>
+  <p class="note">All data is simulated. No real shoppers, cameras or till records are used. Both pages must come from the same website or folder for the live feed to work.</p>
+</main>
+</body>
+</html>
